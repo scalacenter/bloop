@@ -15,7 +15,7 @@ object Dependencies {
   val SbtVersion = "1.9.0"
 
   // Keep in sync in BloopComponentCompiler
-  val zincVersion = "1.13.0"
+  val zincVersion = "1.13.1"
 
   val bspVersion = "2.1.1"
 
