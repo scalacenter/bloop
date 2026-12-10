@@ -144,26 +144,59 @@ object BloopRifle {
       logger: BloopRifleLogger,
       workdir: Path,
       scheduler: ScheduledExecutorService
-  ): Either[BloopAboutFailure, BloopServerRuntimeInfo] = {
+  ): Either[BloopAboutFailure, BloopServerRuntimeInfo] =
+    getCurrentBloopStatus(config, logger, workdir, scheduler).map(_.runtimeInfo)
+
+  /**
+   * Asks a running server for its status: with `bloop about --json` if the server supports it,
+   * else from the text of `bloop about`, in which case only the runtime info is known.
+   */
+  def getCurrentBloopStatus(
+      config: BloopRifleConfig,
+      logger: BloopRifleLogger,
+      workdir: Path,
+      scheduler: ScheduledExecutorService
+  ): Either[BloopAboutFailure, BloopServerStatus] = {
     val isRunning = BloopRifle.check(config, logger)
 
     if (isRunning) {
-      val bufferedOStream = new ByteArrayOutputStream
-      Operations.about(
-        config.address,
-        workdir,
-        bufferedOStream,
-        OutputStream.nullOutputStream(),
-        logger,
-        scheduler,
-        config.aboutTimeout
-      )
-      val bloopAboutOutput = new String(bufferedOStream.toByteArray)
-      VersionUtil
-        .parseBloopAbout(bloopAboutOutput)
-        .toRight(ParsingFailed(bloopAboutOutput))
+      def about(args: Array[String]): (Int, String) = {
+        val bufferedOStream = new ByteArrayOutputStream
+        val exitCode = Operations.about(
+          config.address,
+          workdir,
+          bufferedOStream,
+          OutputStream.nullOutputStream(),
+          logger,
+          scheduler,
+          config.aboutTimeout,
+          args
+        )
+        (exitCode, new String(bufferedOStream.toByteArray))
+      }
+      statusFrom(() => about(Array("--json")), () => about(Array.empty))
     } else
       Left(BloopNotRunning)
+  }
+
+  /** The status from `about --json`, falling back to the text of `about`. */
+  private[rifle] def statusFrom(
+      aboutJson: () => (Int, String),
+      aboutText: () => (Int, String)
+  ): Either[BloopAboutFailure, BloopServerStatus] = {
+    val (jsonExitCode, jsonOutput) = aboutJson()
+    val fromJson =
+      if (jsonExitCode == 0) VersionUtil.parseBloopAboutJson(jsonOutput)
+      else None
+    fromJson match {
+      case Some(status) => Right(status)
+      case None =>
+        val (_, textOutput) = aboutText()
+        VersionUtil
+          .parseBloopAbout(textOutput)
+          .map(info => BloopServerStatus(info, None, None, None, None))
+          .toRight(ParsingFailed(textOutput))
+    }
   }
 
   sealed abstract class BloopAboutFailure extends Product with Serializable {
@@ -183,5 +216,28 @@ object BloopRifle {
   ) {
     def message: String =
       s"version $bloopVersion, JVM $jvmVersion under $javaHome"
+  }
+
+  /**
+   * What a server says about itself. Only `runtimeInfo` is known for servers that don't support
+   * `bloop about --json`.
+   */
+  final case class BloopServerStatus(
+      runtimeInfo: BloopServerRuntimeInfo,
+      pid: Option[Long],
+      uptimeMillis: Option[Long],
+      connectedBspClients: Option[Int],
+      runningCompilations: Option[Int]
+  ) {
+
+    /** For example "3 connected BSP clients, 1 running compilation", if known. */
+    def usage: Option[String] =
+      for {
+        clients <- connectedBspClients
+        compilations <- runningCompilations
+      } yield {
+        def plural(n: Int, word: String) = if (n == 1) s"$n $word" else s"$n ${word}s"
+        s"${plural(clients, "connected BSP client")}, ${plural(compilations, "running compilation")}"
+      }
   }
 }

@@ -37,7 +37,7 @@ class ServerLifecycleTests extends munit.FunSuite {
   }
 
   /** Answers `about` from a script, records what the lifecycle did. */
-  final class FakeOps(
+  class FakeOps(
       aboutReplies: Seq[Either[BloopRifle.BloopAboutFailure, BloopServerRuntimeInfo]],
       var running: Boolean = true
   ) extends ServerLifecycle.Ops {
@@ -109,5 +109,22 @@ class ServerLifecycleTests extends munit.FunSuite {
     expect(restartLines.size == 1)
     expect(restartLines.head.contains("Bloop 1.5.0 is running, 2.0.0 is required"))
     expect(restartLines.head.contains("it runs on JVM 11, JVM 17 is required"))
+  }
+
+  test("the restart message says how many clients use the server, when known") {
+    val old = BloopServerRuntimeInfo(BloopVersion("1.5.0"), 17, "/jvm/17")
+    val ops = new FakeOps(Seq(Right(old), Right(old), Right(goodInfo))) {
+      override def lastUsage: Option[String] =
+        Some("3 connected BSP clients, 1 running compilation")
+    }
+    val logger = new RecordingLogger
+    ServerLifecycle.ensureRunning(config, ops, logger)
+    import scala.jdk.CollectionConverters._
+    expect(
+      logger.infos.asScala.exists(line =>
+        line.startsWith("Restarting the running Bloop server") &&
+          line.contains("(it has 3 connected BSP clients, 1 running compilation)")
+      )
+    )
   }
 }

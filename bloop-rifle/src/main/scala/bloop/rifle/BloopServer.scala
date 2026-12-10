@@ -133,8 +133,14 @@ object BloopServer {
     val workdir = Path.of(".").toAbsolutePath.normalize()
     val ops = new ServerLifecycle.Ops {
       def isRunning(): Boolean = BloopRifle.check(config, logger)
-      def about() =
-        BloopRifle.getCurrentBloopVersion(config, logger, workdir, startServerChecksPool)
+      @volatile private var usage = Option.empty[String]
+      override def lastUsage: Option[String] = usage
+      def about() = {
+        val status =
+          BloopRifle.getCurrentBloopStatus(config, logger, workdir, startServerChecksPool)
+        usage = status.toOption.flatMap(_.usage)
+        status.map(_.runtimeInfo)
+      }
       def exit(reason: String): Unit = {
         BloopRifle.exit(config, workdir, logger)
         ()

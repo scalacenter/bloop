@@ -27,6 +27,9 @@ private[rifle] object ServerLifecycle {
     def start(version: String, javaPath: String): Unit
     def pause(duration: FiniteDuration): Unit = Thread.sleep(duration.toMillis)
 
+    /** Who uses the server, from the latest `about`, if known. */
+    def lastUsage: Option[String] = None
+
     /** Runs the decision to restart the server, and the restart, under a lock. */
     def withRestartLock[T](body: => T): T = body
   }
@@ -203,7 +206,8 @@ private[rifle] object ServerLifecycle {
   ): BloopServerRuntimeInfo = {
     logger.debug(s"Bloop daemon status: ${plan.status}")
     if (plan.stopRunning) {
-      logger.info(s"Restarting the running Bloop server: ${plan.reason}")
+      val usage = ops.lastUsage.fold("")(u => s" (it has $u)")
+      logger.info(s"Restarting the running Bloop server: ${plan.reason}$usage")
       ops.exit(plan.reason)
     }
     ops.start(plan.version.raw, plan.javaPath)

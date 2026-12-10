@@ -1,5 +1,7 @@
 package bloop.rifle
 
+import com.google.gson.{JsonElement, JsonObject, JsonParser}
+
 import scala.util.Try
 
 object VersionUtil {
@@ -44,6 +46,38 @@ object VersionUtil {
       bloopVersion = BloopVersion(bloopVersion),
       jvmVersion = jvmRelease,
       javaHome = javaHome
+    )
+  }
+
+  /**
+   * Parses the output of `bloop about --json` (Bloop versions that support it). Unknown fields
+   * are ignored, missing optional ones are `None`.
+   */
+  def parseBloopAboutJson(output: String): Option[BloopRifle.BloopServerStatus] = {
+    def obj: Option[JsonObject] =
+      Try(JsonParser.parseString(output)).toOption
+        .filter(_.isJsonObject)
+        .map(_.getAsJsonObject)
+    def field(o: JsonObject, name: String): Option[JsonElement] =
+      Option(o.get(name)).filter(e => e.isJsonPrimitive)
+    def string(o: JsonObject, name: String): Option[String] =
+      field(o, name).filter(_.getAsJsonPrimitive.isString).map(_.getAsString)
+    def long(o: JsonObject, name: String): Option[Long] =
+      field(o, name)
+        .filter(_.getAsJsonPrimitive.isNumber)
+        .flatMap(e => Try(e.getAsLong).toOption)
+    for {
+      o <- obj
+      bloopVersion <- string(o, "bloopVersion")
+      jvmVersion <- string(o, "jvmVersion")
+      javaHome <- string(o, "javaHome")
+      jvmRelease <- VersionUtil.jvmRelease(jvmVersion)
+    } yield BloopRifle.BloopServerStatus(
+      BloopRifle.BloopServerRuntimeInfo(BloopVersion(bloopVersion), jvmRelease, javaHome),
+      pid = long(o, "pid"),
+      uptimeMillis = long(o, "uptimeMillis"),
+      connectedBspClients = long(o, "connectedBspClients").map(_.toInt),
+      runningCompilations = long(o, "runningCompilations").map(_.toInt)
     )
   }
 }
