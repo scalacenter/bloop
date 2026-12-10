@@ -4,16 +4,22 @@ import ch.epfl.scala.bsp4j
 import bloop.rifle.BloopRifleConfig.{AtLeast, Strict}
 import bloop.rifle.BuildServer
 import bloop.rifle.bloop4j.BloopExtraBuildParams
-import bloop.rifle.internal.BuildInfo
+import bloop.rifle.internal.{BuildInfo, ClosingBuildServer}
 import org.eclipse.lsp4j.jsonrpc
 
 import java.io.IOException
 import java.net.{ConnectException, Socket}
 import java.nio.file.{Files, Path, Paths}
-import java.util.concurrent.{Future => JFuture, ScheduledExecutorService, TimeoutException}
+import java.util.concurrent.{
+  ExecutionException,
+  ExecutorService,
+  Future => JFuture,
+  ScheduledExecutorService,
+  TimeoutException
+}
 
 import scala.annotation.tailrec
-import scala.concurrent.Await
+import scala.concurrent.{Await, ExecutionContext, Future, Promise}
 import scala.concurrent.duration._
 import scala.jdk.CollectionConverters._
 
@@ -23,21 +29,94 @@ trait BloopServer {
   def shutdown(): Unit
 
   def bloopInfo: BloopRifle.BloopServerRuntimeInfo
+
+  /**
+   * Completed once the connection to the server is gone: the server closed it or exited, the
+   * Nailgun `bsp` session ended, or [[shutdown]] was called. Requests still waiting for a response
+   * at that point fail with a [[BloopServerConnectionClosedException]].
+   */
+  def closed: Future[Unit] = Future.never
 }
 
 object BloopServer {
-  private case class BloopServerImpl(
-      server: BuildServer,
+  private final class BloopServerImpl(
+      closingServer: ClosingBuildServer,
       listeningFuture: JFuture[Void],
       socket: Socket,
-      bloopInfo: BloopRifle.BloopServerRuntimeInfo
+      conn: Option[BspConnection],
+      val bloopInfo: BloopRifle.BloopServerRuntimeInfo
   ) extends BloopServer {
+    private val closedPromise = Promise[Unit]()
+
+    def server: BuildServer = closingServer.server
+    override def closed: Future[Unit] = closedPromise.future
+
+    def connectionClosed(reason: String, cause: Throwable): Unit =
+      if (!closedPromise.isCompleted) {
+        closingServer.connectionClosed(
+          new BloopServerConnectionClosedException(
+            s"Connection to the Bloop server was closed ($reason)",
+            cause
+          )
+        )
+        closedPromise.trySuccess(())
+        ()
+      }
+
     def shutdown(): Unit = {
       // Close the jsonrpc thread listening to input messages
       // First line makes jsonrpc discard the closed connection exception.
       listeningFuture.cancel(true)
       socket.close()
+      conn.foreach(_.stop())
+      connectionClosed("shut down by the client", null)
     }
+  }
+
+  /**
+   * Sets up the JSON-RPC connection on an already opened socket, and watches it, so that
+   * [[BloopServer.closed]] gets completed when it's gone. Doesn't send `build/initialize`.
+   */
+  private[rifle] def fromSocket(
+      socket: Socket,
+      conn: Option[BspConnection],
+      buildClient: bsp4j.BuildClient,
+      jsonrpcExecutor: ExecutorService,
+      bloopInfo: BloopRifle.BloopServerRuntimeInfo
+  ): BloopServer = {
+    val launcher = new jsonrpc.Launcher.Builder[BuildServer]()
+      .setExecutorService(jsonrpcExecutor)
+      .setInput(socket.getInputStream)
+      .setOutput(socket.getOutputStream)
+      .setRemoteInterface(classOf[BuildServer])
+      .setLocalService(buildClient)
+      .create()
+    val closingServer = new ClosingBuildServer(launcher.getRemoteProxy)
+
+    val listening = launcher.startListening()
+    val impl = new BloopServerImpl(closingServer, listening, socket, conn, bloopInfo)
+
+    // The listener future ends when the input stream of the socket is closed
+    val watcher = new Thread("bloop-rifle-bsp-connection-watcher") {
+      setDaemon(true)
+      override def run(): Unit = {
+        val cause =
+          try { listening.get(); null }
+          catch {
+            case e: ExecutionException => e.getCause
+            case t: Throwable => t
+          }
+        impl.connectionClosed("BSP connection ended", cause)
+      }
+    }
+    watcher.start()
+
+    for (c <- conn)
+      c.closed.onComplete { res =>
+        impl.connectionClosed(s"Nailgun bsp session ended ($res)", null)
+      }(ExecutionContext.parasitic)
+
+    impl
   }
 
   private case class ResolvedBloopParameters(
@@ -187,23 +266,10 @@ object BloopServer {
 
     logger.debug(s"Connected to Bloop via BSP at ${conn.address}")
 
-    // FIXME As of now, we don't detect when connection gets closed.
-    // For TCP connections, this should be do-able with heartbeat messages
-    // (to be added to BSP?).
-    // For named sockets, the recv system call is supposed to allow to detect
-    // that case, unlike the read system call. But the ipcsocket library that we use
-    // for named sockets relies on read.
-
-    val launcher = new jsonrpc.Launcher.Builder[BuildServer]()
-      .setExecutorService(threads.jsonrpc)
-      .setInput(socket.getInputStream)
-      .setOutput(socket.getOutputStream)
-      .setRemoteInterface(classOf[BuildServer])
-      .setLocalService(buildClient)
-      .create()
-    val server = launcher.getRemoteProxy
-
-    val f = launcher.startListening()
+    // A lost connection is detected when the JSON-RPC input stream ends (end of stream on the
+    // socket) or when the Nailgun bsp session ends, see fromSocket.
+    val bloopServer = fromSocket(socket, Some(conn), buildClient, threads.jsonrpc, bloopInfo)
+    val server = bloopServer.server
 
     val initParams = new bsp4j.InitializeBuildParams(
       clientName,
@@ -224,7 +290,7 @@ object BloopServer {
     }
 
     server.onBuildInitialized()
-    BloopServerImpl(server, f, socket, bloopInfo)
+    bloopServer
   }
 
   def withBuildServer[T](
