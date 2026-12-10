@@ -1,15 +1,14 @@
 package bloop.rifle
 
 import ch.epfl.scala.bsp4j
-import bloop.rifle.BloopRifleConfig.{AtLeast, Strict}
 import bloop.rifle.BuildServer
 import bloop.rifle.bloop4j.BloopExtraBuildParams
-import bloop.rifle.internal.{BuildInfo, ClosingBuildServer}
+import bloop.rifle.internal.{BuildInfo, ClosingBuildServer, ServerLifecycle}
 import org.eclipse.lsp4j.jsonrpc
 
 import java.io.IOException
 import java.net.{ConnectException, Socket}
-import java.nio.file.{Files, Path, Paths}
+import java.nio.file.{Files, Path}
 import java.util.concurrent.{
   ExecutionException,
   ExecutorService,
@@ -119,80 +118,32 @@ object BloopServer {
     impl
   }
 
-  private case class ResolvedBloopParameters(
-      bloopVersion: BloopVersion,
-      jvmRelease: Int,
-      javaPath: String
-  )
-
-  private def resolveBloopInfo(
-      bloopInfo: BloopRifle.BloopServerRuntimeInfo,
-      config: BloopRifleConfig
-  ): ResolvedBloopParameters = {
-    val bloopV: BloopVersion = config.retainedBloopVersion match {
-      case AtLeast(version) =>
-        val ord = Ordering.fromLessThan[BloopVersion](_ isOlderThan _)
-        Seq(bloopInfo.bloopVersion, version).max(ord)
-      case Strict(version) => version
-    }
-    val jvmV = List(bloopInfo.jvmVersion, config.minimumBloopJvm).max
-    val bloopInfoJava = Paths.get(bloopInfo.javaHome, "bin", "java").toString()
-    val expectedJava = if (jvmV >= bloopInfo.jvmVersion) config.javaPath else bloopInfoJava
-    ResolvedBloopParameters(bloopV, jvmV, expectedJava)
-  }
-
   private def ensureBloopRunning(
       config: BloopRifleConfig,
       startServerChecksPool: ScheduledExecutorService,
       logger: BloopRifleLogger
   ): BloopRifle.BloopServerRuntimeInfo = {
     val workdir = Path.of(".").toAbsolutePath.normalize()
-    def startBloop(bloopVersion: String, bloopJava: String) = {
-      val fut = BloopRifle.startServer(
-        config,
-        startServerChecksPool,
-        logger,
-        bloopVersion,
-        bloopJava
-      )
-      Await.result(fut, config.startCheckTimeout + 30.seconds)
-    }
-    def exitBloop() = BloopRifle.exit(config, workdir, logger)
-
-    val bloopInfo =
-      BloopRifle.getCurrentBloopVersion(config, logger, workdir, startServerChecksPool)
-    val isRunning = BloopRifle.check(config, logger)
-    val ResolvedBloopParameters(expectedBloopVersion, expectedBloopJvmRelease, javaPath) =
-      bloopInfo match {
-        case Left(error) =>
-          error match {
-            case BloopRifle.BloopNotRunning =>
-            case BloopRifle.ParsingFailed(bloopAboutOutput) =>
-              logger.info(s"Failed to parse output of 'bloop about':\n$bloopAboutOutput")
-          }
-          ResolvedBloopParameters(
-            config.retainedBloopVersion.version,
-            config.minimumBloopJvm,
-            config.javaPath
-          )
-        case Right(value) => resolveBloopInfo(value, config)
+    val ops = new ServerLifecycle.Ops {
+      def isRunning(): Boolean = BloopRifle.check(config, logger)
+      def about() =
+        BloopRifle.getCurrentBloopVersion(config, logger, workdir, startServerChecksPool)
+      def exit(reason: String): Unit = {
+        BloopRifle.exit(config, workdir, logger)
+        ()
       }
-    val bloopVersionIsOk = bloopInfo.exists(_.bloopVersion == expectedBloopVersion)
-    val bloopJvmIsOk = bloopInfo.exists(_.jvmVersion == expectedBloopJvmRelease)
-    val isOk = bloopVersionIsOk && bloopJvmIsOk && bloopInfo.isRight
-
-    if (!isOk) {
-      logger.debug(s"Bloop daemon status: ${bloopInfo.fold(_.message, _.message)}")
-      if (isRunning) exitBloop()
-      startBloop(expectedBloopVersion.raw, javaPath)
+      def start(version: String, javaPath: String): Unit = {
+        val fut = BloopRifle.startServer(
+          config,
+          startServerChecksPool,
+          logger,
+          version,
+          javaPath
+        )
+        Await.result(fut, config.startCheckTimeout + 30.seconds)
+      }
     }
-
-    BloopRifle
-      .getCurrentBloopVersion(config, logger, workdir, startServerChecksPool)
-      .fold(
-        e => throw new RuntimeException(s"Fatal error, could not spawn Bloop: ${e.message}"),
-        identity
-      )
+    ServerLifecycle.ensureRunning(config, ops, logger)
   }
 
   private def connect(
