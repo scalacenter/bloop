@@ -53,7 +53,9 @@ class ServerLifecycleTests extends munit.FunSuite {
       else replies.head
     }
     def exit(reason: String): Unit = { exits += 1; running = false }
-    def start(version: String, javaPath: String): Unit = { starts += (version -> javaPath); running = true }
+    def start(version: String, javaPath: String): Unit = {
+      starts += (version -> javaPath); running = true
+    }
     override def pause(duration: FiniteDuration): Unit = ()
   }
 
@@ -80,7 +82,8 @@ class ServerLifecycleTests extends munit.FunSuite {
 
   test("a server that is too old is stopped and started again") {
     val old = BloopServerRuntimeInfo(BloopVersion("1.5.0"), 17, "/jvm/17")
-    val ops = new FakeOps(Seq(Right(old), Right(goodInfo)))
+    // read once, then again under the restart lock
+    val ops = new FakeOps(Seq(Right(old), Right(old), Right(goodInfo)))
     val info = ServerLifecycle.ensureRunning(config, ops, new RecordingLogger)
     expect(ops.exits == 1)
     expect(ops.starts.map(_._1).toList == List("2.0.0"))

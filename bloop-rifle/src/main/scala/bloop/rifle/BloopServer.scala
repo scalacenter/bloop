@@ -3,7 +3,7 @@ package bloop.rifle
 import ch.epfl.scala.bsp4j
 import bloop.rifle.BuildServer
 import bloop.rifle.bloop4j.BloopExtraBuildParams
-import bloop.rifle.internal.{BuildInfo, ClosingBuildServer, ServerLifecycle}
+import bloop.rifle.internal.{BuildInfo, ClosingBuildServer, RestartLock, ServerLifecycle}
 import org.eclipse.lsp4j.jsonrpc
 
 import java.io.IOException
@@ -118,6 +118,13 @@ object BloopServer {
     impl
   }
 
+  /** Name of the lock file, in the daemon directory, held while deciding on a restart. */
+  private[rifle] val restartLockFileName = "restart.lock"
+
+  /** How long to wait for another client deciding on (and doing) a restart. */
+  private[rifle] def restartLockTimeout(config: BloopRifleConfig): FiniteDuration =
+    config.startCheckTimeout + 30.seconds
+
   private def ensureBloopRunning(
       config: BloopRifleConfig,
       startServerChecksPool: ScheduledExecutorService,
@@ -142,6 +149,18 @@ object BloopServer {
         )
         Await.result(fut, config.startCheckTimeout + 30.seconds)
       }
+      override def withRestartLock[T](body: => T): T =
+        config.address match {
+          case addr: BloopRifleConfig.Address.DomainSocket =>
+            RestartLock.withLock(
+              addr.path.resolve(restartLockFileName),
+              restartLockTimeout(config),
+              logger
+            )(body)
+          case _: BloopRifleConfig.Address.Tcp =>
+            // No daemon directory to put a lock in, keep the former behaviour
+            body
+        }
     }
     ServerLifecycle.ensureRunning(config, ops, logger)
   }

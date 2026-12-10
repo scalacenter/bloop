@@ -1,6 +1,11 @@
 package bloop.rifle.internal
 
-import bloop.rifle.BloopRifle.{BloopAboutFailure, BloopNotRunning, BloopServerRuntimeInfo, ParsingFailed}
+import bloop.rifle.BloopRifle.{
+  BloopAboutFailure,
+  BloopNotRunning,
+  BloopServerRuntimeInfo,
+  ParsingFailed
+}
 import bloop.rifle.BloopRifleConfig.{AtLeast, Strict}
 import bloop.rifle.{BloopRifleConfig, BloopRifleLogger, BloopVersion}
 
@@ -21,6 +26,9 @@ private[rifle] object ServerLifecycle {
     def exit(reason: String): Unit
     def start(version: String, javaPath: String): Unit
     def pause(duration: FiniteDuration): Unit = Thread.sleep(duration.toMillis)
+
+    /** Runs the decision to restart the server, and the restart, under a lock. */
+    def withRestartLock[T](body: => T): T = body
   }
 
   /**
@@ -96,58 +104,90 @@ private[rifle] object ServerLifecycle {
     assumedInfo(config)
   }
 
+  /** What to do to get a usable server. */
+  final case class RestartPlan(
+      status: String,
+      stopRunning: Boolean,
+      version: BloopVersion,
+      javaPath: String
+  )
+
+  /**
+   * Either the server can be used as is (`Right`, with its runtime info), or it has to be
+   * (re)started (`Left`).
+   */
+  def decide(
+      config: BloopRifleConfig,
+      bloopInfo: Either[BloopAboutFailure, BloopServerRuntimeInfo],
+      ops: Ops,
+      logger: BloopRifleLogger
+  ): Either[RestartPlan, BloopServerRuntimeInfo] =
+    bloopInfo match {
+      case Left(ParsingFailed(output)) if ops.isRunning() =>
+        Right(keepUnparseable(config, output, logger))
+      case _ =>
+        val isRunning = ops.isRunning()
+        val ResolvedBloopParameters(expectedBloopVersion, expectedBloopJvmRelease, javaPath) =
+          bloopInfo match {
+            case Left(_) =>
+              ResolvedBloopParameters(
+                config.retainedBloopVersion.version,
+                config.minimumBloopJvm,
+                config.javaPath
+              )
+            case Right(value) => resolveBloopInfo(value, config)
+          }
+        bloopInfo match {
+          case Right(info)
+              if info.bloopVersion == expectedBloopVersion &&
+                info.jvmVersion == expectedBloopJvmRelease =>
+            Right(info)
+          case _ =>
+            Left(
+              RestartPlan(
+                bloopInfo.fold(_.message, _.message),
+                isRunning,
+                expectedBloopVersion,
+                javaPath
+              )
+            )
+        }
+    }
+
   def ensureRunning(
       config: BloopRifleConfig,
       ops: Ops,
       logger: BloopRifleLogger
   ): BloopServerRuntimeInfo =
-    aboutWithRetries(ops, logger) match {
-      case Left(ParsingFailed(output)) if ops.isRunning() =>
-        keepUnparseable(config, output, logger)
-      case bloopInfo =>
-        decideAndRestart(config, bloopInfo, ops, logger)
+    decide(config, aboutWithRetries(ops, logger), ops, logger) match {
+      case Right(info) => info
+      case Left(_) =>
+        ops.withRestartLock {
+          // Another client may have restarted the server while we were waiting for the lock
+          decide(config, aboutWithRetries(ops, logger), ops, logger) match {
+            case Right(info) =>
+              logger.debug("Bloop server was restarted by another client, using it")
+              info
+            case Left(plan) => restart(config, plan, ops, logger)
+          }
+        }
     }
 
-  private def decideAndRestart(
+  private def restart(
       config: BloopRifleConfig,
-      bloopInfo: Either[BloopAboutFailure, BloopServerRuntimeInfo],
+      plan: RestartPlan,
       ops: Ops,
       logger: BloopRifleLogger
   ): BloopServerRuntimeInfo = {
-    val isRunning = ops.isRunning()
-    val ResolvedBloopParameters(expectedBloopVersion, expectedBloopJvmRelease, javaPath) =
-      bloopInfo match {
-        case Left(error) =>
-          error match {
-            case BloopNotRunning =>
-            case ParsingFailed(bloopAboutOutput) =>
-              logger.info(s"Failed to parse output of 'bloop about':\n$bloopAboutOutput")
-          }
-          ResolvedBloopParameters(
-            config.retainedBloopVersion.version,
-            config.minimumBloopJvm,
-            config.javaPath
-          )
-        case Right(value) => resolveBloopInfo(value, config)
-      }
-    val bloopVersionIsOk = bloopInfo.exists(_.bloopVersion == expectedBloopVersion)
-    val bloopJvmIsOk = bloopInfo.exists(_.jvmVersion == expectedBloopJvmRelease)
-    val isOk = bloopVersionIsOk && bloopJvmIsOk && bloopInfo.isRight
+    logger.debug(s"Bloop daemon status: ${plan.status}")
+    if (plan.stopRunning) ops.exit(plan.status)
+    ops.start(plan.version.raw, plan.javaPath)
 
-    bloopInfo match {
-      case Right(info) if isOk => info
-      case _ =>
-        val status = bloopInfo.fold(_.message, _.message)
-        logger.debug(s"Bloop daemon status: $status")
-        if (isRunning) ops.exit(status)
-        ops.start(expectedBloopVersion.raw, javaPath)
-
-        aboutWithRetries(ops, logger) match {
-          case Right(info) => info
-          case Left(ParsingFailed(output)) => keepUnparseable(config, output, logger)
-          case Left(e) =>
-            throw new RuntimeException(s"Fatal error, could not spawn Bloop: ${e.message}")
-        }
+    aboutWithRetries(ops, logger) match {
+      case Right(info) => info
+      case Left(ParsingFailed(output)) => keepUnparseable(config, output, logger)
+      case Left(e) =>
+        throw new RuntimeException(s"Fatal error, could not spawn Bloop: ${e.message}")
     }
   }
 }
