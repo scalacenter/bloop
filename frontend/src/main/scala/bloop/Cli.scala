@@ -416,9 +416,9 @@ object Cli {
           activeCliSessions.compute(
             configDirectory.underlying,
             (_, sessions) => {
-              if (sessions != null)
-                sessions.filterNot(_ == session)
-              else Nil
+              // Returning null removes the entry, so that the map doesn't keep one per config dir
+              val remaining = if (sessions != null) sessions.filterNot(_ == session) else Nil
+              if (remaining.isEmpty) null else remaining
             }
           )
           ()
@@ -434,7 +434,7 @@ object Cli {
   private final val FalseCancellation =
     CompletableFuture.completedFuture[java.lang.Boolean](false)
 
-  private val activeCliSessions = new ConcurrentHashMap[Path, List[CliSession]]()
+  private[bloop] val activeCliSessions = new ConcurrentHashMap[Path, List[CliSession]]()
 
   case class CliSession(client: CliClientInfo, task: Task[ExitStatus])
   def runTaskWithCliClient(

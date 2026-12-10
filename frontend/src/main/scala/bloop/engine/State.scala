@@ -65,9 +65,12 @@ object State {
    */
   private[bloop] def evictDeletedBuilds(): List[bloop.io.AbsolutePath] = {
     val evicted = stateCache.removeDeletedBuilds()
-    evicted.foreach(_.loadedProjects.foreach { loaded =>
-      CompileGatekeeper.clearSuccessfulResult(loaded.project)
-    })
+    evicted.foreach { build =>
+      build.loadedProjects.foreach { loaded =>
+        CompileGatekeeper.clearSuccessfulResult(loaded.project)
+      }
+      ResultsCache.forgetCleanedOrphanDirs(build.loadedProjects.map(_.project.out))
+    }
     evicted.map(_.origin)
   }
 

@@ -155,7 +155,18 @@ object ResultsCache {
   private[bloop] val emptyForTests: ResultsCache =
     new ResultsCache(Map.empty, Map.empty)
 
-  private final val cleanedOrphanDirsInBuild = new ConcurrentHashMap[AbsolutePath, Boolean]()
+  private[bloop] final val cleanedOrphanDirsInBuild = new ConcurrentHashMap[AbsolutePath, Boolean]()
+
+  /**
+   * Forgets the classes directories cleaned for projects whose build was evicted, so that the map
+   * doesn't grow forever. If the build comes back, its clean-up runs again, which is harmless.
+   */
+  private[bloop] def forgetCleanedOrphanDirs(projectOutDirs: Iterable[AbsolutePath]): Unit = {
+    val outs = projectOutDirs.map(_.underlying).toList
+    if (outs.nonEmpty)
+      cleanedOrphanDirsInBuild.keySet().removeIf(dir => outs.exists(dir.underlying.startsWith(_)))
+    ()
+  }
 
   def load(
       build: Build,
