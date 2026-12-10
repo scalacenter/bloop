@@ -123,7 +123,8 @@ object BloopServer {
 
   /** How long to wait for another client deciding on (and doing) a restart. */
   private[rifle] def restartLockTimeout(config: BloopRifleConfig): FiniteDuration =
-    config.startCheckTimeout + config.startTimeoutMargin
+    config.startCheckTimeout + config.startTimeoutMargin +
+      config.gracefulExitTimeout.getOrElse(Duration.Zero)
 
   private def ensureBloopRunning(
       config: BloopRifleConfig,
@@ -141,10 +142,23 @@ object BloopServer {
         usage = status.toOption.flatMap(_.usage)
         status.map(_.runtimeInfo)
       }
-      def exit(reason: String): Unit = {
-        BloopRifle.exit(config, workdir, logger)
-        ()
-      }
+      def exit(reason: String): Unit =
+        config.gracefulExitTimeout match {
+          case None =>
+            BloopRifle.exit(config, workdir, logger)
+            ()
+          case Some(timeout) =>
+            logger.info(s"Waiting at most $timeout for running compilations before restarting")
+            val code = BloopRifle.exit(config, workdir, logger, Some(timeout), Some(reason))
+            if (code == 2)
+              logger.info(
+                s"Compilations were still running after $timeout, the Bloop server exit was forced"
+              )
+            // The server exits right after answering, don't start the new one before
+            val deadline = (config.startTimeoutMargin max 10.seconds).fromNow
+            while (BloopRifle.check(config, logger) && deadline.hasTimeLeft())
+              Thread.sleep(config.startCheckPeriod.toMillis)
+        }
       def start(version: String, javaPath: String): Unit = {
         val fut = BloopRifle.startServer(
           config,

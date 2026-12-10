@@ -27,7 +27,13 @@ final case class BloopRifleConfig(
     /** How long to wait for `bloop about` to answer. */
     aboutTimeout: FiniteDuration = 30.seconds + BloopRifleConfig.extraTimeout,
     /** Added to `startCheckTimeout` when waiting for a server to start. */
-    startTimeoutMargin: FiniteDuration = 30.seconds
+    startTimeoutMargin: FiniteDuration = 30.seconds,
+    /**
+     * When set, a server that has to be restarted (wrong version or JVM) is stopped with a
+     * graceful exit: it waits for running compilations, at most this long, before exiting. When
+     * unset (the default), it's stopped at once, as before.
+     */
+    gracefulExitTimeout: Option[FiniteDuration] = None
 )
 
 object BloopRifleConfig {

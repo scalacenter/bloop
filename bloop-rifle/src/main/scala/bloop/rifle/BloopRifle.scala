@@ -7,6 +7,8 @@ import java.nio.file.Path
 import java.util.concurrent.ScheduledExecutorService
 
 import scala.concurrent.Future
+import scala.concurrent.duration.FiniteDuration
+import scala.util.control.NonFatal
 
 object BloopRifle {
 
@@ -138,6 +140,55 @@ object BloopRifle {
       logger
     )
   }
+
+  /**
+   * Stops the server. With `gracefulTimeout`, it's a graceful exit: the server refuses new
+   * compile requests and waits for the running ones, at most that long, before exiting
+   * (`exit --graceful`). The returned exit code is then 0 if no compilation was running anymore,
+   * 2 if the exit was forced, and [[ExitCodeUnknown]] if the server closed the connection
+   * without one (servers that predate graceful exits exit at once).
+   */
+  def exit(
+      config: BloopRifleConfig,
+      workingDir: Path,
+      logger: BloopRifleLogger,
+      gracefulTimeout: Option[FiniteDuration],
+      reason: Option[String]
+  ): Int =
+    gracefulTimeout match {
+      case None => exit(config, workingDir, logger)
+      case Some(_) =>
+        val out = config.bspStdout.getOrElse(OutputStream.nullOutputStream())
+        val err = config.bspStderr.getOrElse(OutputStream.nullOutputStream())
+        try
+          Operations.exit(
+            config.address,
+            workingDir,
+            out,
+            err,
+            logger,
+            exitArgs(gracefulTimeout, reason)
+          )
+        catch {
+          case NonFatal(e) =>
+            logger.debug("Connection closed during graceful exit, assuming the server exited", e)
+            ExitCodeUnknown
+        }
+    }
+
+  /** Exit code of a graceful exit whose server closed the connection without one. */
+  val ExitCodeUnknown: Int = -1
+
+  private[rifle] def exitArgs(
+      gracefulTimeout: Option[FiniteDuration],
+      reason: Option[String]
+  ): Array[String] =
+    gracefulTimeout match {
+      case None => Array.empty
+      case Some(timeout) =>
+        Array("--graceful", "--timeout", s"${timeout.toMillis}ms") ++
+          reason.toSeq.flatMap(r => Seq("--reason", r))
+    }
 
   def getCurrentBloopVersion(
       config: BloopRifleConfig,

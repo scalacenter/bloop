@@ -468,9 +468,19 @@ object Operations {
       err: OutputStream,
       logger: BloopRifleLogger
   ): Int =
+    exit(address, workingDir, out, err, logger, Array.empty[String])
+
+  def exit(
+      address: BloopRifleConfig.Address,
+      workingDir: Path,
+      out: OutputStream,
+      err: OutputStream,
+      logger: BloopRifleLogger,
+      args: Array[String]
+  ): Int =
     run(
       "ng-stop",
-      Array.empty,
+      args,
       workingDir,
       address,
       None,
