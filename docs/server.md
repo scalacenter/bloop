@@ -204,6 +204,21 @@ bloop --daemon-dir /path/to/dir compile my-project
 bloop exit --daemon-dir /path/to/dir
 ```
 
+## Slow commands in server logs
+
+The server writes a line to its output when a Nailgun command (`about`, `compile`,
+`bsp`…) waited at least 1 second between being received and starting to run, or ran
+at least 10 seconds (for `bsp` sessions, only the wait counts):
+
+```
+Nailgun command 'about' waited 1520 ms before starting, ran 12 ms
+```
+
+Change the thresholds with the `bloop.nailgun.slow-wait-threshold` and
+`bloop.nailgun.slow-run-threshold` properties (for example
+`BLOOP_EXTRA_JAVA_OPTS="-Dbloop.nailgun.slow-wait-threshold=200ms"`). The time Nailgun itself
+spends before handing the command to Bloop is not included.
+
 ## Ignore exceptions in server logs
 
 Bloop uses Nailgun, which sometimes prints exceptions in your server logs such

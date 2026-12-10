@@ -82,6 +82,9 @@ object Cli {
     )
 
     val command = ngContext.getCommand
+    bloop.util.NailgunCommandTiming.commandReceived(
+      if (command == "bloop.Cli") ngContext.getArgs.headOption.getOrElse(command) else command
+    )
     val args = {
       if (command == "bloop.Cli") ngContext.getArgs
       else command +: ngContext.getArgs
@@ -113,6 +116,9 @@ object Cli {
         )
         t.printStackTrace(err)
         ExitStatus.UnexpectedError.code
+    } finally {
+      // Commands that don't go through waitUntilEndOfWorld leave it set
+      bloop.util.NailgunCommandTiming.takeReceived(): Unit
     }
   }
 
@@ -518,9 +524,14 @@ object Cli {
       cancel: CompletableFuture[java.lang.Boolean] = FalseCancellation
   )(task: Task[ExitStatus]): ExitStatus = {
     val ngout = cliOptions.common.ngout
+    // Set when this runs on a Nailgun session thread
+    val receivedNailgunCommand = bloop.util.NailgunCommandTiming.takeReceived()
     def logElapsed(since: Long): Unit = {
-      val elapsed = (System.nanoTime() - since).toDouble / 1e6
+      val now = System.nanoTime()
+      val elapsed = (now - since).toDouble / 1e6
       logger.debug(s"Elapsed: $elapsed ms")(DebugFilter.All)
+      for ((command, receivedAt) <- receivedNailgunCommand)
+        bloop.util.NailgunCommandTiming.report(command, receivedAt, since, now)
     }
 
     // Simulate try-catch-finally with monix tasks to time the task execution
