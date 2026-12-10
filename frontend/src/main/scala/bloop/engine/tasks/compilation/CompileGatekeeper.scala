@@ -2,6 +2,8 @@ package bloop.engine.tasks.compilation
 
 import java.util.concurrent.ConcurrentHashMap
 
+import scala.annotation.tailrec
+
 import bloop.Compiler
 import bloop.UniqueCompileInputs
 import bloop.data.ClientInfo
@@ -35,6 +37,9 @@ object CompileGatekeeper {
   private val runningCompilations = new ConcurrentHashMap[UniqueCompileInputs, RunningCompilation]()
   private val lastSuccessfulResults = new ConcurrentHashMap[ProjectId, LastSuccessfulResult]()
 
+  /** Called before checking that a classes directory exists. For tests only. */
+  @volatile private[bloop] var classesDirCheckHook: () => Unit = () => ()
+
   /* -------------------------------------------------------------------------------------------- */
 
   def findRunningCompilationAtomically(
@@ -46,33 +51,62 @@ object CompileGatekeeper {
   ): (RunningCompilation, CanBeDeduplicated) =
     tracer.trace("Finding compilation atomically.") { tracer =>
       import bundle.logger
-      var deduplicate = true
+      val projectId = inputs.project.uniqueId
 
-      val running = runningCompilations.compute(
-        bundle.uniqueInputs,
-        (_: UniqueCompileInputs, running: RunningCompilation) => {
-          if (running == null) {
-            tracer.trace(
-              "no running compilation found starting new one",
-              ("uniqueInputs", bundle.uniqueInputs.toString)
-            ) { tracer =>
-              logger.debug(s"no running compilation found starting new one:${bundle.uniqueInputs}")
-              deduplicate = false
-              scheduleCompilation(inputs, bundle, client, compile, tracer)
-            }
-          } else {
+      /*
+       * The file system is accessed before locking the maps: `compute` locks a bin of the map,
+       * so that IO would make unrelated compilations whose keys share a bin wait. Only map
+       * updates happen inside `compute`. If another compilation registered a new last
+       * successful result in between, what was read from the file system is stale, and we
+       * start over.
+       */
+      @tailrec
+      def attempt(): (RunningCompilation, CanBeDeduplicated) = {
+        val seenLastSuccessful = lastSuccessfulResults.get(projectId)
+        val initialLastSuccessful =
+          initializeLastSuccessful(inputs, bundle, seenLastSuccessful, tracer)
+
+        var deduplicate = true
+        var stale = false
+        val running = runningCompilations.compute(
+          bundle.uniqueInputs,
+          (_: UniqueCompileInputs, running: RunningCompilation) => {
+            if (running == null) {
+              val mostRecentSuccessful = lastSuccessfulResults.compute(
+                projectId,
+                (_: String, previousResultOrNull: LastSuccessfulResult) =>
+                  if (previousResultOrNull ne seenLastSuccessful) {
+                    stale = true
+                    previousResultOrNull
+                  } else initialLastSuccessful
+              )
+              if (stale) null // leaves the map unchanged
+              else {
+                deduplicate = false
+                scheduleCompilation(inputs, bundle, client, compile, mostRecentSuccessful, tracer)
+              }
+            } else running
+          }
+        )
+
+        if (stale) {
+          logger.debug(
+            s"Last successful result changed meanwhile, trying again:${bundle.uniqueInputs}"
+          )
+          attempt()
+        } else {
+          if (deduplicate)
             tracer.trace(
               "Found matching compilation",
               ("uniqueInputs", bundle.uniqueInputs.toString)
-            ) { tracer =>
-              if (deduplicate) running
-              else scheduleCompilation(inputs, bundle, client, compile, tracer)
-            }
-          }
+            )(_ => ())
+          else
+            logger.debug(s"no running compilation found starting new one:${bundle.uniqueInputs}")
+          (running, deduplicate)
         }
-      )
+      }
 
-      (running, deduplicate)
+      attempt()
     }
 
   def disconnectDeduplicationFromRunning(
@@ -92,96 +126,94 @@ object CompileGatekeeper {
   }
 
   /**
+   * The last successful result a new compilation starts from: the most recent one, or the one
+   * of the bundle, unless its classes directory is gone or the last result was empty. Accesses
+   * the file system, so must not be called while a map is locked.
+   */
+  private def initializeLastSuccessful(
+      inputs: BundleInputs,
+      bundle: SuccessfulCompileBundle,
+      previousOrNull: LastSuccessfulResult,
+      tracer: BraveTracer
+  ): LastSuccessfulResult =
+    tracer.trace(s"initialize last successful") { _ =>
+      import bundle.logger
+      import inputs.project
+      val result = Option(previousOrNull).getOrElse(bundle.lastSuccessful)
+      classesDirCheckHook()
+      if (!result.classesDir.exists) {
+        logger.debug(
+          s"Ignoring analysis for ${project.name}, directory ${result.classesDir} is missing"
+        )
+        LastSuccessfulResult.empty(inputs.project)
+      } else if (bundle.latestResult == Compiler.Result.Empty) {
+        logger.debug(s"Ignoring existing analysis for ${project.name}, last result was empty")
+        LastSuccessfulResult
+          .empty(inputs.project)
+          // Replace classes dir, counter and populating with values from previous for correctness
+          .copy(
+            classesDir = result.classesDir,
+            populatingProducts = result.populatingProducts
+          )
+      } else {
+        logger.debug(
+          s"Using successful result for ${project.name} associated with ${result.classesDir}"
+        )
+        result
+      }
+    }
+
+  /**
    * Schedules a unique compilation for the given inputs.
    *
    * This compilation can be deduplicated by other clients that have the same
    * inputs. The call-site ensures that only one compilation can exist for the
-   * same inputs for a period of time.
+   * same inputs for a period of time. Called while `runningCompilations` is locked,
+   * so it only builds the (lazy) compilation task.
    */
   private def scheduleCompilation(
       inputs: BundleInputs,
       bundle: SuccessfulCompileBundle,
       client: ClientInfo,
       compile: SuccessfulCompileBundle => CompileTraversal,
+      mostRecentSuccessful: LastSuccessfulResult,
       tracer: BraveTracer
-  ): RunningCompilation =
-    tracer.trace("schedule compilation") { _ =>
-      import bundle.logger
-      import inputs.project
+  ): RunningCompilation = {
+    import bundle.logger
+    import inputs.project
 
-      def initializeLastSuccessful(previousOrNull: LastSuccessfulResult): LastSuccessfulResult =
-        tracer.trace(s"initialize last successful") { _ =>
-          val result = Option(previousOrNull).getOrElse(bundle.lastSuccessful)
-          if (!result.classesDir.exists) {
-            logger.debug(
-              s"Ignoring analysis for ${project.name}, directory ${result.classesDir} is missing"
+    logger.debug(s"Scheduling compilation for ${project.name}...")
+
+    val isUnsubscribed = AtomicBoolean(false)
+    // Replace client-specific last successful with the most recent result
+    val newBundle = bundle.copy(lastSuccessful = mostRecentSuccessful)
+    val compileAndUnsubscribe = tracer.trace("compile and unsubscribe") { _ =>
+      compile(newBundle)
+        .doOnFinish(_ => Task(logger.observer.onComplete()))
+        .map { result =>
+          // Unregister deduplication atomically and register last successful if any
+          tracer.trace("process result atomically") { _ =>
+            processResultAtomically(
+              result,
+              project,
+              bundle.uniqueInputs,
+              isUnsubscribed,
+              logger,
+              tracer
             )
-            LastSuccessfulResult.empty(inputs.project)
-          } else if (bundle.latestResult == Compiler.Result.Empty) {
-            logger.debug(s"Ignoring existing analysis for ${project.name}, last result was empty")
-            LastSuccessfulResult
-              .empty(inputs.project)
-              // Replace classes dir, counter and populating with values from previous for correctness
-              .copy(
-                classesDir = result.classesDir,
-                populatingProducts = result.populatingProducts
-              )
-          } else {
-            logger.debug(
-              s"Using successful result for ${project.name} associated with ${result.classesDir}"
-            )
-            result
-          }
+          } // Without memoization, there is no deduplication
         }
-
-      def getMostRecentSuccessfulResultAtomically =
-        tracer.trace("get most recent successful result atomically") { _ =>
-          lastSuccessfulResults.compute(
-            project.uniqueId,
-            (_: String, previousResultOrNull: LastSuccessfulResult) => {
-              logger.debug(
-                s"Return previous result or the initial last successful coming from the bundle:${project.uniqueId}"
-              )
-              // Return previous result or the initial last successful coming from the bundle
-              initializeLastSuccessful(previousResultOrNull)
-            }
-          )
-        }
-
-      logger.debug(s"Scheduling compilation for ${project.name}...")
-
-      // Replace client-specific last successful with the most recent result
-      val mostRecentSuccessful = getMostRecentSuccessfulResultAtomically
-
-      val isUnsubscribed = AtomicBoolean(false)
-      val newBundle = bundle.copy(lastSuccessful = mostRecentSuccessful)
-      val compileAndUnsubscribe = tracer.trace("compile and unsubscribe") { _ =>
-        compile(newBundle)
-          .doOnFinish(_ => Task(logger.observer.onComplete()))
-          .map { result =>
-            // Unregister deduplication atomically and register last successful if any
-            tracer.trace("process result atomically") { _ =>
-              processResultAtomically(
-                result,
-                project,
-                bundle.uniqueInputs,
-                isUnsubscribed,
-                logger,
-                tracer
-              )
-            } // Without memoization, there is no deduplication
-          }
-          .memoize
-      }
-
-      RunningCompilation(
-        compileAndUnsubscribe,
-        mostRecentSuccessful,
-        isUnsubscribed,
-        bundle.mirror,
-        client
-      )
+        .memoize
     }
+
+    RunningCompilation(
+      compileAndUnsubscribe,
+      mostRecentSuccessful,
+      isUnsubscribed,
+      bundle.mirror,
+      client
+    )
+  }
 
   private def processResultAtomically(
       resultDag: Dag[PartialCompileResult],

@@ -595,68 +595,84 @@ final class BloopBspServices(
       else Dag.inverseDependencies(state.build.dags, projects0).reduced
     }
 
-    compile(projects).map { newState =>
-      val compiledResults = state.results.diffLatest(newState.results)
-      val errorMsgs = compiledResults.flatMap {
-        case (p, result) =>
-          result match {
-            case Compiler.Result.Empty => Nil
-            case Compiler.Result.Blocked(_) => Nil
-            case Compiler.Result.Success(_, _, _, _, _, _, _) =>
-              previouslyFailedCompilations.remove(p)
-              Nil
-            case Compiler.Result.GlobalError(problem, _) => List(problem)
-            case Compiler.Result.Cancelled(problems, elapsed, _) =>
-              List(reportError(p, problems, elapsed))
-            case f @ Compiler.Result.Failed(problems, t, elapsed, _, _) =>
-              previouslyFailedCompilations.put(p, f)
-              val acc = List(reportError(p, problems, elapsed))
-              t match {
-                case Some(t) => s"Bloop error when compiling ${p.name}: '${t.getMessage}'" :: acc
-                case None => acc
-              }
-          }
-      }
+    compile(projects)
+      .map { newState =>
+        val compiledResults = state.results.diffLatest(newState.results)
+        val errorMsgs = compiledResults.flatMap {
+          case (p, result) =>
+            result match {
+              case Compiler.Result.Empty => Nil
+              case Compiler.Result.Blocked(_) => Nil
+              case Compiler.Result.Success(_, _, _, _, _, _, _) =>
+                previouslyFailedCompilations.remove(p)
+                Nil
+              case Compiler.Result.GlobalError(problem, _) => List(problem)
+              case Compiler.Result.Cancelled(problems, elapsed, _) =>
+                List(reportError(p, problems, elapsed))
+              case f @ Compiler.Result.Failed(problems, t, elapsed, _, _) =>
+                previouslyFailedCompilations.put(p, f)
+                val acc = List(reportError(p, problems, elapsed))
+                t match {
+                  case Some(t) => s"Bloop error when compiling ${p.name}: '${t.getMessage}'" :: acc
+                  case None => acc
+                }
+            }
+        }
 
-      val response: Either[Response.Error, bsp.CompileResult] = {
-        if (cancelCompilation.isCompleted)
-          Right(bsp.CompileResult(originId, bsp.StatusCode.Cancelled, None, None))
-        else {
-          errorMsgs match {
-            case Nil =>
+        val response: Either[Response.Error, bsp.CompileResult] = {
+          if (cancelCompilation.isCompleted)
+            Right(bsp.CompileResult(originId, bsp.StatusCode.Cancelled, None, None))
+          else {
+            errorMsgs match {
+              case Nil =>
 
-              val isFullCompilationNoopNoOp = compiledResults.forall {
-                case (_, Compiler.Result.Success(_, _, _, _, isNoOp, _, _)) => isNoOp
-                case _ => false
-              }
-              val successfulHashes = compiledResults.collect {
-                case (project, Compiler.Result.Success(_, _, _, _, _, _, Some(lastAnalysisHash))) =>
-                  project.bspUri.value -> lastAnalysisHash
+                val isFullCompilationNoopNoOp = compiledResults.forall {
+                  case (_, Compiler.Result.Success(_, _, _, _, isNoOp, _, _)) => isNoOp
+                  case _ => false
+                }
+                val successfulHashes = compiledResults.collect {
+                  case (
+                        project,
+                        Compiler.Result.Success(_, _, _, _, _, _, Some(lastAnalysisHash))
+                      ) =>
+                    project.bspUri.value -> lastAnalysisHash
 
-              }.toMap
+                }.toMap
 
-              val result = ScalaCompileReport(
-                errors = 0,
-                warnings = 0,
-                isFullCompilationNoopNoOp,
-                successfulHashes
-              )
-
-              Right(
-                bsp.CompileResult(
-                  originId,
-                  bsp.StatusCode.Ok,
-                  Some(ScalaCompileReportKind),
-                  Some(RawJson(writeToArray(result)))
+                val result = ScalaCompileReport(
+                  errors = 0,
+                  warnings = 0,
+                  isFullCompilationNoopNoOp,
+                  successfulHashes
                 )
-              )
-            case _ => Right(bsp.CompileResult(originId, bsp.StatusCode.Error, None, None))
+
+                Right(
+                  bsp.CompileResult(
+                    originId,
+                    bsp.StatusCode.Ok,
+                    Some(ScalaCompileReportKind),
+                    Some(RawJson(writeToArray(result)))
+                  )
+                )
+              case _ => Right(bsp.CompileResult(originId, bsp.StatusCode.Error, None, None))
+            }
           }
         }
-      }
 
-      (newState, response)
-    }
+        (newState, response)
+      }
+      .onErrorRecover {
+        case _: bloop.GracefulExit.ServerShuttingDownException =>
+          val error = Response.Error(
+            ErrorObject(
+              ErrorCode.Unknown(bloop.GracefulExit.ShuttingDownErrorCode),
+              bloop.GracefulExit.refusalMessage,
+              None
+            ),
+            RequestId.Null
+          )
+          (state, Left(error))
+      }
   }
 
   def compile(params: bsp.CompileParams): BspEndpointResponse[bsp.CompileResult] = {

@@ -468,9 +468,19 @@ object Operations {
       err: OutputStream,
       logger: BloopRifleLogger
   ): Int =
+    exit(address, workingDir, out, err, logger, Array.empty[String])
+
+  def exit(
+      address: BloopRifleConfig.Address,
+      workingDir: Path,
+      out: OutputStream,
+      err: OutputStream,
+      logger: BloopRifleLogger,
+      args: Array[String]
+  ): Int =
     run(
       "ng-stop",
-      Array.empty,
+      args,
       workingDir,
       address,
       None,
@@ -524,6 +534,18 @@ object Operations {
       logger: BloopRifleLogger,
       scheduler: ExecutorService,
       timeout: Duration = 30.seconds + BloopRifleConfig.extraTimeout
+  ): Int =
+    about(address, workingDir, out, err, logger, scheduler, timeout, Array.empty[String])
+
+  def about(
+      address: BloopRifleConfig.Address,
+      workingDir: Path,
+      out: OutputStream,
+      err: OutputStream,
+      logger: BloopRifleLogger,
+      scheduler: ExecutorService,
+      timeout: Duration,
+      args: Array[String]
   ): Int = {
 
     val stop0 = new AtomicBoolean
@@ -535,7 +557,7 @@ object Operations {
     Operations.timeout(timeout, scheduler, logger, onTimeout = stop0.set(true)) {
       nailgunClient0.run(
         "about",
-        Array.empty,
+        args,
         workingDir,
         sys.env.toMap,
         streams,

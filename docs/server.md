@@ -82,6 +82,25 @@ server. For example, use this to increase the memory to Bloop.
 export BLOOP_JAVA_OPTS="-Xmx16G -XX:+UseZGC -Xss4m"
 ```
 
+Note that `BLOOP_JAVA_OPTS` *replaces* the default options above: setting only `-Xmx16G`
+there drops ZGC and the others. To *add* options to the defaults instead, use the
+`BLOOP_EXTRA_JAVA_OPTS` env variable or `bloop.extra-java-opts` property. Its options are
+appended to the defaults, or to `BLOOP_JAVA_OPTS` when that is set too:
+
+```bash
+export BLOOP_EXTRA_JAVA_OPTS="-Xmx16G"
+```
+
+### Client timeouts (bloop-rifle)
+
+Clients that start Bloop through bloop-rifle (the `bloop` CLI, Scala CLI) wait a fixed time
+for the server to answer. The `BLOOP_RIFLE_EXTRA_TIMEOUT` env variable (for example `30s`)
+adds to all of these waits, which helps on slow or loaded machines. The former,
+Scala CLI-specific name `SCALA_CLI_EXTRA_TIMEOUT` still works and is used when
+`BLOOP_RIFLE_EXTRA_TIMEOUT` is not set. Programs using bloop-rifle can also set the timeouts
+directly in `BloopRifleConfig` (`timeout`, `startCheckTimeout`, `initTimeout`, `aboutTimeout`,
+`startTimeoutMargin`).
+
 ### Portable analysis (opt-in)
 
 By default, the incremental compilation analysis Bloop persists next to a project's outputs
@@ -184,6 +203,47 @@ bloop start --daemon-dir /path/to/dir
 bloop --daemon-dir /path/to/dir compile my-project
 bloop exit --daemon-dir /path/to/dir
 ```
+
+## Graceful exit
+
+`bloop exit` (the Nailgun `exit` / `ng-stop` command) stops the server at once, whatever
+its clients are doing. Programs that share one server between several clients can ask for
+a graceful exit instead:
+
+```
+exit --graceful [--timeout <duration>] [--reason <text>]
+```
+
+The server then refuses new compile requests (BSP clients get a JSON-RPC error with code
+`-32001` and the message "Bloop server is shutting down (graceful exit in progress); retry
+once it has exited"), waits until no compilation is running, at most `--timeout` (30 seconds
+by default; `30s`, `2m` or a number of seconds), and exits. Idle connections don't delay it.
+The exit code tells how it went:
+
+| Exit code | Meaning                                                              |
+| --------- | -------------------------------------------------------------------- |
+| 0         | No compilation was running anymore when the server exited            |
+| 2         | The wait limit passed while compilations were running, exit forced   |
+| 1         | Invalid arguments, the server keeps running                          |
+
+Connected BSP clients get a `build/showMessage` warning before the server exits, which
+includes the `--reason` text if one was given. Servers that predate this option exit at
+once when they receive it, as with a plain `exit`.
+
+## Slow commands in server logs
+
+The server writes a line to its output when a Nailgun command (`about`, `compile`,
+`bsp`…) waited at least 1 second between being received and starting to run, or ran
+at least 10 seconds (for `bsp` sessions, only the wait counts):
+
+```
+Nailgun command 'about' waited 1520 ms before starting, ran 12 ms
+```
+
+Change the thresholds with the `bloop.nailgun.slow-wait-threshold` and
+`bloop.nailgun.slow-run-threshold` properties (for example
+`BLOOP_EXTRA_JAVA_OPTS="-Dbloop.nailgun.slow-wait-threshold=200ms"`). The time Nailgun itself
+spends before handing the command to Bloop is not included.
 
 ## Ignore exceptions in server logs
 

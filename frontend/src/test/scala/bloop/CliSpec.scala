@@ -418,4 +418,22 @@ object CliSpec extends BaseSuite {
       expected = Feedback.reservedPortNumber(portNumber)
     )
   }
+
+  test("a finished CLI command leaves no session entry behind") {
+    bloop.util.TestUtil.withinWorkspace { workspace =>
+      val sources = List(
+        """/main/scala/Foo.scala
+          |class Foo
+          """.stripMargin
+      )
+      val out = new java.io.ByteArrayOutputStream()
+      val options = CommonOptions.default.copy(out = new java.io.PrintStream(out))
+      val `A` = bloop.util.TestProject(workspace, "a", sources)
+      val configDir = bloop.util.TestProject.populateWorkspace(workspace, List(`A`))
+      val action = Cli.parse(Array("compile", "a", "--config-dir", configDir.syntax), options)
+      val status = Cli.run(action, bloop.engine.NoPool)
+      assertEquals(status, ExitStatus.Ok)
+      assert(!Cli.activeCliSessions.containsKey(configDir.underlying))
+    }
+  }
 }

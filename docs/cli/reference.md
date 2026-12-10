@@ -11,6 +11,8 @@ sidebar_label: CLI --help
 #### Usage
 
 <dl>
+  <dt><code>--json</code> (type: <code>bool</code>)</dt>
+  <dd><p>Print the server status as JSON (version, JVM, process id, uptime, connected BSP clients, running compilations), for programs. By default, false.</p></dd>
   <dt><code>--config-dir</code> or <code>-c</code> (type: <code>path?</code>)</dt>
   <dd><p>File path to the bloop config directory, defaults to `.bloop` in the current working directory.</p></dd>
   <dt><code>--version</code> or <code>-v</code> (type: <code>bool</code>)</dt>
