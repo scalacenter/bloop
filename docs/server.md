@@ -204,6 +204,32 @@ bloop --daemon-dir /path/to/dir compile my-project
 bloop exit --daemon-dir /path/to/dir
 ```
 
+## Graceful exit
+
+`bloop exit` (the Nailgun `exit` / `ng-stop` command) stops the server at once, whatever
+its clients are doing. Programs that share one server between several clients can ask for
+a graceful exit instead:
+
+```
+exit --graceful [--timeout <duration>] [--reason <text>]
+```
+
+The server then refuses new compile requests (BSP clients get a JSON-RPC error with code
+`-32001` and the message "Bloop server is shutting down (graceful exit in progress); retry
+once it has exited"), waits until no compilation is running, at most `--timeout` (30 seconds
+by default; `30s`, `2m` or a number of seconds), and exits. Idle connections don't delay it.
+The exit code tells how it went:
+
+| Exit code | Meaning                                                              |
+| --------- | -------------------------------------------------------------------- |
+| 0         | No compilation was running anymore when the server exited            |
+| 2         | The wait limit passed while compilations were running, exit forced   |
+| 1         | Invalid arguments, the server keeps running                          |
+
+Connected BSP clients get a `build/showMessage` warning before the server exits, which
+includes the `--reason` text if one was given. Servers that predate this option exit at
+once when they receive it, as with a plain `exit`.
+
 ## Slow commands in server logs
 
 The server writes a line to its output when a Nailgun command (`about`, `compile`,

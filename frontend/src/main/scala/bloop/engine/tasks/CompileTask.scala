@@ -70,11 +70,19 @@ object CompileTask {
       store: CompileClientStore,
       rawLogger: UseSiteLogger
   ): Task[State] = Task.defer {
+    // Counted before checking for a graceful exit, so that one starting meanwhile waits for it
     runningCompileRequests.incrementAndGet()
     val ended = new java.util.concurrent.atomic.AtomicBoolean(false)
-    val endRequest = Task {
+    def end(): Unit = {
       if (ended.compareAndSet(false, true)) runningCompileRequests.decrementAndGet()
       ()
+    }
+    val endRequest = Task(end())
+    try bloop.GracefulExit.checkAcceptingCompilations()
+    catch {
+      case e: bloop.GracefulExit.ServerShuttingDownException =>
+        end()
+        throw e
     }
     compileRequest(
       state,

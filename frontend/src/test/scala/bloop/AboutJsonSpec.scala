@@ -37,14 +37,17 @@ object AboutJsonSpec extends bloop.testing.BaseSuite {
   test("about --json counts a running compilation") {
     val logger = new bloop.logging.RecordingLogger(ansiCodesSupported = false)
     bloop.util.BlockingBuild(logger) { build =>
-      val options = CommonOptions.default.copy(out = new java.io.PrintStream(new java.io.ByteArrayOutputStream))
-      val action = Cli.parse(Array("compile", "user", "--config-dir", build.configDir.syntax), options)
+      val options =
+        CommonOptions.default.copy(out = new java.io.PrintStream(new java.io.ByteArrayOutputStream))
+      val action =
+        Cli.parse(Array("compile", "user", "--config-dir", build.configDir.syntax), options)
       import scala.concurrent.ExecutionContext.Implicits.global
       val compiled = scala.concurrent.Future(Cli.run(action, bloop.engine.NoPool))
       assert(build.awaitStarted())
       assertEquals(ServerStatus.current().runningCompilations, 1)
       build.release()
-      val status = scala.concurrent.Await.result(compiled, scala.concurrent.duration.Duration(60, "s"))
+      val status =
+        scala.concurrent.Await.result(compiled, scala.concurrent.duration.Duration(60, "s"))
       assertEquals(status, ExitStatus.Ok)
       assertEquals(ServerStatus.current().runningCompilations, 0)
     }

@@ -350,15 +350,55 @@ object BloopServer {
 
   def nailMain(ngContext: NGContext): Unit = {
     val server = ngContext.getNGServer
+    val args = ngContext.getArgs
 
-    val soft = ngContext.getArgs.contains("--soft")
+    val soft = args.contains("--soft")
 
-    // Passing true by default to force exiting the JVM (System.exit).
-    // When using JNI/JNA-based domain sockets, it seems the call to accept()
-    // isn't interrupted when the underlying socket is closed (on Linux at least).
-    // So we have to force a call to System.exit to actually exit.
-    server.shutdown(!soft)
+    exitCommand(
+      args,
+      sendExitCode = code => ngContext.exit(code),
+      errorOutput = ngContext.err,
+      // Passing true by default to force exiting the JVM (System.exit).
+      // When using JNI/JNA-based domain sockets, it seems the call to accept()
+      // isn't interrupted when the underlying socket is closed (on Linux at least).
+      // So we have to force a call to System.exit to actually exit.
+      shutdown = () => server.shutdown(!soft)
+    )
   }
+
+  /**
+   * Handles `exit` / `ng-stop`. A plain exit shuts down at once, as it always did. With
+   * `--graceful [--timeout <duration>] [--reason <text>]`, compile requests are refused, running
+   * compilations are waited for (at most the timeout, 30 seconds by default), and the exit code
+   * sent to the client says how it went: 0 if no compilation was running anymore, 2 if the exit
+   * was forced. Invalid arguments get exit code 1 and the server keeps running.
+   */
+  private[bloop] def exitCommand(
+      args: Array[String],
+      sendExitCode: Int => Unit,
+      shutdown: () => Unit,
+      errorOutput: PrintStream = System.err
+  ): Unit =
+    GracefulExit.parseOptions(args.toSeq) match {
+      case None =>
+        shutdown()
+      case Some(Left(error)) =>
+        errorOutput.println(error)
+        sendExitCode(GracefulExit.InvalidArgumentsExitCode)
+      case Some(Right(options)) =>
+        val reasonSuffix = options.reason.fold("")(r => s" ($r)")
+        System.err.println(
+          s"Graceful exit requested$reasonSuffix, waiting at most ${options.timeout} for " +
+            s"${bloop.engine.tasks.CompileTask.runningCompilations} running compilation(s)"
+        )
+        val (outcome, _) = GracefulExit.waitForCompilations(
+          options,
+          () => bloop.engine.tasks.CompileTask.runningCompilations
+        )
+        System.err.println(s"Graceful exit: $outcome, exiting")
+        sendExitCode(outcome.exitCode)
+        shutdown()
+    }
 
   private def registerAliases(server: NGServer): Unit = {
     val aliasManager = server.getAliasManager
