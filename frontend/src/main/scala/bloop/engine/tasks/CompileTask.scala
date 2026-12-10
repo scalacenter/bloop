@@ -51,9 +51,44 @@ import xsbti.compile.PreviousResult
 object CompileTask {
   private implicit val logContext: DebugFilter = DebugFilter.Compilation
   private val compilationCounter = new AtomicInteger(0)
+
+  /**
+   * Compile requests (from BSP or the CLI) running right now. Unlike `compilationCounter`, this
+   * is decremented whichever way a request ends, including cancellation.
+   */
+  private val runningCompileRequests = new AtomicInteger(0)
+  def runningCompilations: Int = runningCompileRequests.get()
   private val cleanUpTasks = new ConcurrentLinkedQueue[AbsolutePath]()
 
   def compile[UseSiteLogger <: Logger](
+      state: State,
+      dag: Dag[Project],
+      createReporter: ReporterInputs[UseSiteLogger] => Reporter,
+      pipeline: Boolean,
+      bestEffortAllowed: Boolean,
+      cancelCompilation: Promise[Unit],
+      store: CompileClientStore,
+      rawLogger: UseSiteLogger
+  ): Task[State] = Task.defer {
+    runningCompileRequests.incrementAndGet()
+    val ended = new java.util.concurrent.atomic.AtomicBoolean(false)
+    val endRequest = Task {
+      if (ended.compareAndSet(false, true)) runningCompileRequests.decrementAndGet()
+      ()
+    }
+    compileRequest(
+      state,
+      dag,
+      createReporter,
+      pipeline,
+      bestEffortAllowed,
+      cancelCompilation,
+      store,
+      rawLogger
+    ).doOnFinish(_ => endRequest).doOnCancel(endRequest)
+  }
+
+  private def compileRequest[UseSiteLogger <: Logger](
       state: State,
       dag: Dag[Project],
       createReporter: ReporterInputs[UseSiteLogger] => Reporter,

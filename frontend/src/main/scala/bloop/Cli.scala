@@ -234,8 +234,11 @@ object Cli {
               case Left(err) => printErrorAndExit(err.message, commonOptions)
               case Right(_: Commands.Help) =>
                 Print(helpAsked, commonOptions, Exit(ExitStatus.Ok))
-              case Right(_: Commands.About) =>
-                Print(aboutAsked, commonOptions, Exit(ExitStatus.Ok))
+              case Right(about: Commands.About) =>
+                val msg =
+                  if (about.json) bloop.util.ServerStatus.toJson(bloop.util.ServerStatus.current())
+                  else aboutAsked
+                Print(msg, commonOptions, Exit(ExitStatus.Ok))
               case Right(_: Commands.Version) =>
                 Print(aboutAsked, commonOptions, Exit(ExitStatus.Ok))
               case Right(c: Commands.Bsp) =>

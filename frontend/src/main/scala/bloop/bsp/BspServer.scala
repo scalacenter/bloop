@@ -44,6 +44,9 @@ object BspServer {
   private final val connectedBspClients =
     new ConcurrentHashMap[ClientInfo.BspClientInfo, AbsolutePath]()
 
+  /** Number of BSP clients connected (and initialized) right now. */
+  def connectedClientsCount: Int = connectedBspClients.size()
+
   def run(
       cmd: ValidatedBsp,
       state: State,

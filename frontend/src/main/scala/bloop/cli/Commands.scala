@@ -73,6 +73,10 @@ object Commands {
   }
 
   case class About(
+      @HelpMessage(
+        "Print the server status as JSON (version, JVM, process id, uptime, connected BSP clients, running compilations), for programs. By default, false."
+      )
+      json: Boolean = false,
       @Recurse cliOptions: CliOptions = CliOptions.default
   ) extends RawCommand
 
