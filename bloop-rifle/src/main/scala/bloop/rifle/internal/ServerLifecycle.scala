@@ -109,8 +109,12 @@ private[rifle] object ServerLifecycle {
       status: String,
       stopRunning: Boolean,
       version: BloopVersion,
-      javaPath: String
-  )
+      javaPath: String,
+      reasons: Seq[String] = Nil
+  ) {
+    def reason: String =
+      if (reasons.isEmpty) status else reasons.mkString(", ")
+  }
 
   /**
    * Either the server can be used as is (`Right`, with its runtime info), or it has to be
@@ -143,12 +147,30 @@ private[rifle] object ServerLifecycle {
                 info.jvmVersion == expectedBloopJvmRelease =>
             Right(info)
           case _ =>
+            val reasons = bloopInfo match {
+              case Right(info) =>
+                val versionReason =
+                  if (info.bloopVersion == expectedBloopVersion) Nil
+                  else
+                    Seq(
+                      s"Bloop ${info.bloopVersion.raw} is running, ${expectedBloopVersion.raw} is required"
+                    )
+                val jvmReason =
+                  if (info.jvmVersion == expectedBloopJvmRelease) Nil
+                  else
+                    Seq(
+                      s"it runs on JVM ${info.jvmVersion}, JVM $expectedBloopJvmRelease is required"
+                    )
+                versionReason ++ jvmReason
+              case Left(_) => Nil
+            }
             Left(
               RestartPlan(
                 bloopInfo.fold(_.message, _.message),
                 isRunning,
                 expectedBloopVersion,
-                javaPath
+                javaPath,
+                reasons
               )
             )
         }
@@ -180,7 +202,10 @@ private[rifle] object ServerLifecycle {
       logger: BloopRifleLogger
   ): BloopServerRuntimeInfo = {
     logger.debug(s"Bloop daemon status: ${plan.status}")
-    if (plan.stopRunning) ops.exit(plan.status)
+    if (plan.stopRunning) {
+      logger.info(s"Restarting the running Bloop server: ${plan.reason}")
+      ops.exit(plan.reason)
+    }
     ops.start(plan.version.raw, plan.javaPath)
 
     aboutWithRetries(ops, logger) match {

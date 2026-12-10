@@ -63,7 +63,13 @@ class RestartLockTests extends munit.FunSuite {
       val server = new FakeServer
       val barrier = new CyclicBarrier(2)
       val results = (1 to 2).map { _ =>
-        Future(ServerLifecycle.ensureRunning(config, new ClientOps(server, dir, barrier), BloopRifleLogger.nop))
+        Future(
+          ServerLifecycle.ensureRunning(
+            config,
+            new ClientOps(server, dir, barrier),
+            BloopRifleLogger.nop
+          )
+        )
       }
       val infos = Await.result(Future.sequence(results), 30.seconds)
       expect(server.exits.get == 1)

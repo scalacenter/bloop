@@ -97,4 +97,17 @@ class ServerLifecycleTests extends munit.FunSuite {
     expect(ops.starts.size == 1)
     expect(info == goodInfo)
   }
+
+  test("the reason for a restart is logged at info level, with the values") {
+    val old = BloopServerRuntimeInfo(BloopVersion("1.5.0"), 11, "/jvm/11")
+    val ops = new FakeOps(Seq(Right(old), Right(old), Right(goodInfo)))
+    val logger = new RecordingLogger
+    ServerLifecycle.ensureRunning(config.copy(minimumBloopJvm = 17), ops, logger)
+    import scala.jdk.CollectionConverters._
+    val restartLines =
+      logger.infos.asScala.filter(_.startsWith("Restarting the running Bloop server"))
+    expect(restartLines.size == 1)
+    expect(restartLines.head.contains("Bloop 1.5.0 is running, 2.0.0 is required"))
+    expect(restartLines.head.contains("it runs on JVM 11, JVM 17 is required"))
+  }
 }
