@@ -9,7 +9,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 import scala.concurrent.Promise
+import scala.concurrent.duration.Duration
+import scala.concurrent.duration.FiniteDuration
 import scala.util.control.NonFatal
+
+import ch.epfl.scala.bsp
 
 import bloop.cli.Commands
 import bloop.data.ClientInfo
@@ -46,6 +50,35 @@ object BspServer {
 
   /** Number of BSP clients connected (and initialized) right now. */
   def connectedClientsCount: Int = connectedBspClients.size()
+
+  /** A way to reach an open BSP connection from outside of it (to tell it the server exits). */
+  private final class LiveConnection(
+      val showWarning: String => scala.concurrent.Future[_],
+      val stop: () => Unit
+  )
+  private val liveConnections = ConcurrentHashMap.newKeySet[LiveConnection]()
+
+  /**
+   * Sends a `build/showMessage` warning to every open BSP connection, waits (at most `timeout`)
+   * for the messages to be written, then closes the connections in an orderly way and waits (at
+   * most `timeout` again) for them to be closed. Returns the number of connections told.
+   */
+  def notifyAndCloseConnections(message: String, timeout: FiniteDuration): Int = {
+    import scala.collection.JavaConverters._
+    val connections = liveConnections.asScala.toList
+    val sent = connections.map { c =>
+      scala.util.Try(c.showWarning(message)).toOption
+    }
+    val deadline = timeout.fromNow
+    sent.flatten.foreach { f =>
+      scala.util.Try(scala.concurrent.Await.ready(f, deadline.timeLeft max Duration.Zero))
+    }
+    connections.foreach(c => scala.util.Try(c.stop()))
+    val closeDeadline = timeout.fromNow
+    while (connections.exists(liveConnections.contains) && closeDeadline.hasTimeLeft())
+      Thread.sleep(10)
+    connections.size
+  }
 
   def run(
       cmd: ValidatedBsp,
@@ -94,6 +127,16 @@ object BspServer {
       val server =
         new BloopLanguageServer(Observable.never, client, provider.services, ioScheduler, bspLogger)
 
+      val liveConnection = new LiveConnection(
+        message =>
+          client.notify(
+            bsp.endpoints.Build.showMessage,
+            bsp.ShowMessageParams(bsp.MessageType.Warning, None, None, message)
+          ),
+        () => { stopBspConnection.trySuccess(()); () }
+      )
+      liveConnections.add(liveConnection)
+
       val inputExit = CancelablePromise[Unit]()
       val mesages =
         LowLevelMessage
@@ -118,6 +161,7 @@ object BspServer {
 
       def stopListeting(cancelled: Boolean): Unit = {
         if (isCommunicationActive.getAndSet(false)) {
+          liveConnections.remove(liveConnection)
           val latestState = provider.stateAfterExecution
           val initializedClientInfo = provider.unregisterClient
 

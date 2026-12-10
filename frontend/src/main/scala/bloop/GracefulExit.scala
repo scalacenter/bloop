@@ -25,9 +25,7 @@ object GracefulExit {
   val refusalMessage: String =
     "Bloop server is shutting down (graceful exit in progress); retry once it has exited"
 
-  final class ServerShuttingDownException
-      extends RuntimeException(refusalMessage)
-      with NoStackTrace
+  final class ServerShuttingDownException extends RuntimeException(refusalMessage) with NoStackTrace
 
   sealed abstract class Outcome(val exitCode: Int) extends Product with Serializable
   object Outcome {

@@ -373,6 +373,12 @@ object BloopServer {
    * sent to the client says how it went: 0 if no compilation was running anymore, 2 if the exit
    * was forced. Invalid arguments get exit code 1 and the server keeps running.
    */
+  private val notifyTimeout = 2.seconds
+
+  /** What connected BSP clients are told before a graceful exit. */
+  private[bloop] def exitMessage(reason: Option[String]): String =
+    s"Bloop server is exiting${reason.fold("")(r => s": $r")}. Reconnect to start a new server."
+
   private[bloop] def exitCommand(
       args: Array[String],
       sendExitCode: Int => Unit,
@@ -395,7 +401,11 @@ object BloopServer {
           options,
           () => bloop.engine.tasks.CompileTask.runningCompilations
         )
-        System.err.println(s"Graceful exit: $outcome, exiting")
+        val told = bloop.bsp.BspServer.notifyAndCloseConnections(
+          exitMessage(options.reason),
+          notifyTimeout
+        )
+        System.err.println(s"Graceful exit: $outcome, told $told BSP client(s), exiting")
         sendExitCode(outcome.exitCode)
         shutdown()
     }
