@@ -34,8 +34,8 @@ object GracefulExitSpec extends bloop.testing.BaseSuite {
     val result: Future[Unit] = Future {
       BloopServer.exitCommand(
         args.toArray,
-        sendExitCode = code => events.add(s"exit-code $code"): Unit,
-        shutdown = () => events.add("shutdown"): Unit
+        sendExitCode = code => { events.add(s"exit-code $code"); () },
+        shutdown = () => { events.add("shutdown"); () }
       )
     }
     def recorded: List[String] = {

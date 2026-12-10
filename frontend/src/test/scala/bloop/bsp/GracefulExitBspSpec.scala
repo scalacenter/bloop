@@ -41,11 +41,26 @@ object GracefulExitBspSpec extends BspBaseSuite {
     val done = Future {
       BloopServer.exitCommand(
         args.toArray,
-        sendExitCode = code => events.add(s"exit-code $code"): Unit,
-        shutdown = () => events.add("shutdown"): Unit
+        sendExitCode = code => { events.add(s"exit-code $code"); () },
+        shutdown = () => { events.add("shutdown"); () }
       )
     }
     (done, events)
+  }
+
+  /**
+   * Each connection gets its own IO scheduler: a connection keeps two of its threads blocked
+   * reading (client and server sides), so several connections would starve the shared one.
+   */
+  private def withIoScheduler[T](f: monix.execution.Scheduler => T): T = {
+    val pool = java.util.concurrent.Executors.newCachedThreadPool { (r: Runnable) =>
+      val t = new Thread(r, "bsp-test-io")
+      t.setDaemon(true)
+      t
+    }
+    // Not shut down at the end: the server side still schedules clean-ups on it. Idle threads
+    // of a cached pool end by themselves.
+    f(monix.execution.Scheduler(pool, monix.execution.ExecutionModel.AlwaysAsyncExecution))
   }
 
   private def withCleanState[T](f: => T): T =
@@ -58,24 +73,27 @@ object GracefulExitBspSpec extends BspBaseSuite {
       BlockingBuild(logger) { build =>
         build.release() // nothing to block here
         val state = TestUtil.loadTestProject(build.configDir.underlying, logger)
-        val connection = openBspConnection(
-          state,
-          () => createBspCommand(build.configDir),
-          build.configDir,
-          new BspClientLogger(logger)
-        )
-        try {
-          assert(eventually()(BspServer.connectedClientsCount == 1))
-          val (exit, events) = exitAsync("--graceful", "--reason", "a client needs JVM 25")
-          Await.result(exit, 30.seconds)
+        withIoScheduler { io =>
+          val connection = openBspConnection(
+            state,
+            () => createBspCommand(build.configDir),
+            build.configDir,
+            new BspClientLogger(logger),
+            userIOScheduler = Some(io)
+          )
+          try {
+            assert(eventually()(BspServer.connectedClientsCount == 1))
+            val (exit, events) = exitAsync("--graceful", "--reason", "a client needs JVM 25")
+            Await.result(exit, 30.seconds)
 
-          val expected =
-            "Bloop server is exiting: a client needs JVM 25. Reconnect to start a new server."
-          assert(eventually()(logger.warnings.exists(_.contains(expected))))
-          assert(eventually()(BspServer.connectedClientsCount == 0))
-          import scala.collection.JavaConverters._
-          assertEquals(events.asScala.toList, List("exit-code 0", "shutdown"))
-        } finally connection.simulateClientDroppingOut()
+            val expected =
+              "Bloop server is exiting: a client needs JVM 25. Reconnect to start a new server."
+            assert(eventually()(logger.warnings.exists(_.contains(expected))))
+            assert(eventually()(BspServer.connectedClientsCount == 0))
+            import scala.collection.JavaConverters._
+            assertEquals(events.asScala.toList, List("exit-code 0", "shutdown"))
+          } finally connection.simulateClientDroppingOut()
+        }
       }
     }
   }
@@ -95,34 +113,37 @@ object GracefulExitBspSpec extends BspBaseSuite {
         assert(build.awaitStarted())
 
         val state = TestUtil.loadTestProject(build.configDir.underlying, logger)
-        val connection = openBspConnection(
-          state,
-          () => createBspCommand(build.configDir),
-          build.configDir,
-          new BspClientLogger(logger)
-        )
-        try {
-          val managed = connection.toUnsafeManagedState
-          val (exit, _) = exitAsync("--graceful", "--timeout", "30s")
-          assert(eventually()(GracefulExit.isShuttingDown))
-
-          val target = managed.findBuildTarget(build.macroProject)
-          val request = managed.client0.request(
-            endpoints.BuildTarget.compile,
-            Some(bsp.CompileParams(List(target.id), None, None)),
-            Map.empty
+        withIoScheduler { io =>
+          val connection = openBspConnection(
+            state,
+            () => createBspCommand(build.configDir),
+            build.configDir,
+            new BspClientLogger(logger),
+            userIOScheduler = Some(io)
           )
-          TestUtil.await(30.seconds)(request) match {
-            case RpcFailure(_, error) =>
-              assertEquals(error.error.code.value, GracefulExit.ShuttingDownErrorCode)
-              assertEquals(error.error.message, GracefulExit.refusalMessage)
-            case RpcSuccess(value, _) => fail(s"Compile request wasn't refused: $value")
-          }
+          try {
+            val managed = connection.toUnsafeManagedState
+            val (exit, _) = exitAsync("--graceful", "--timeout", "30s")
+            assert(eventually()(GracefulExit.isShuttingDown))
 
-          build.release()
-          assertEquals(Await.result(cliCompile, 60.seconds), ExitStatus.Ok)
-          Await.result(exit, 60.seconds)
-        } finally connection.simulateClientDroppingOut()
+            val target = managed.findBuildTarget(build.macroProject)
+            val request = managed.client0.request(
+              endpoints.BuildTarget.compile,
+              Some(bsp.CompileParams(List(target.id), None, None)),
+              Map.empty
+            )
+            TestUtil.await(30.seconds)(request) match {
+              case RpcFailure(_, error) =>
+                assertEquals(error.error.code.value, GracefulExit.ShuttingDownErrorCode)
+                assertEquals(error.error.message, GracefulExit.refusalMessage)
+              case RpcSuccess(value, _) => fail(s"Compile request wasn't refused: $value")
+            }
+
+            build.release()
+            assertEquals(Await.result(cliCompile, 60.seconds), ExitStatus.Ok)
+            Await.result(exit, 60.seconds)
+          } finally connection.simulateClientDroppingOut()
+        }
       }
     }
   }
