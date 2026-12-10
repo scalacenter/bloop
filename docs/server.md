@@ -82,6 +82,25 @@ server. For example, use this to increase the memory to Bloop.
 export BLOOP_JAVA_OPTS="-Xmx16G -XX:+UseZGC -Xss4m"
 ```
 
+Note that `BLOOP_JAVA_OPTS` *replaces* the default options above: setting only `-Xmx16G`
+there drops ZGC and the others. To *add* options to the defaults instead, use the
+`BLOOP_EXTRA_JAVA_OPTS` env variable or `bloop.extra-java-opts` property. Its options are
+appended to the defaults, or to `BLOOP_JAVA_OPTS` when that is set too:
+
+```bash
+export BLOOP_EXTRA_JAVA_OPTS="-Xmx16G"
+```
+
+### Client timeouts (bloop-rifle)
+
+Clients that start Bloop through bloop-rifle (the `bloop` CLI, Scala CLI) wait a fixed time
+for the server to answer. The `BLOOP_RIFLE_EXTRA_TIMEOUT` env variable (for example `30s`)
+adds to all of these waits, which helps on slow or loaded machines. The former,
+Scala CLI-specific name `SCALA_CLI_EXTRA_TIMEOUT` still works and is used when
+`BLOOP_RIFLE_EXTRA_TIMEOUT` is not set. Programs using bloop-rifle can also set the timeouts
+directly in `BloopRifleConfig` (`timeout`, `startCheckTimeout`, `initTimeout`, `aboutTimeout`,
+`startTimeoutMargin`).
+
 ### Portable analysis (opt-in)
 
 By default, the incremental compilation analysis Bloop persists next to a project's outputs

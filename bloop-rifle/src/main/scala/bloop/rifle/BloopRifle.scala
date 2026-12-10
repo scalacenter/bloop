@@ -155,7 +155,8 @@ object BloopRifle {
         bufferedOStream,
         OutputStream.nullOutputStream(),
         logger,
-        scheduler
+        scheduler,
+        config.aboutTimeout
       )
       val bloopAboutOutput = new String(bufferedOStream.toByteArray)
       VersionUtil

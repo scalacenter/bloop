@@ -123,7 +123,7 @@ object BloopServer {
 
   /** How long to wait for another client deciding on (and doing) a restart. */
   private[rifle] def restartLockTimeout(config: BloopRifleConfig): FiniteDuration =
-    config.startCheckTimeout + 30.seconds
+    config.startCheckTimeout + config.startTimeoutMargin
 
   private def ensureBloopRunning(
       config: BloopRifleConfig,
@@ -147,7 +147,7 @@ object BloopServer {
           version,
           javaPath
         )
-        Await.result(fut, config.startCheckTimeout + 30.seconds)
+        Await.result(fut, config.startCheckTimeout + config.startTimeoutMargin)
       }
       override def withRestartLock[T](body: => T): T =
         config.address match {
