@@ -205,7 +205,11 @@ object BuildLoader {
       javaSemanticSettings: JavaSemanticdbSettings,
       logger: Logger
   ): Option[AbsolutePath] = {
-    SemanticDBCache.fetchJavaPlugin(javaSemanticSettings.semanticDBVersion, logger) match {
+    SemanticDBCache.fetchJavaPlugin(
+      javaSemanticSettings.organization,
+      javaSemanticSettings.semanticDBVersion,
+      logger
+    ) match {
       case Right(path) =>
         logger.debug(Feedback.configuredMetalsJavaProjects(projects))(DebugFilter.All)
         Some(path)
