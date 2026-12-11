@@ -196,7 +196,8 @@ final case class Build private (
     (currentSettings, newSettings) match {
       case (Some(currentSettings), Some(newSettings))
           if currentSettings.semanticDBVersion != newSettings.semanticDBVersion ||
-            currentSettings.javaSemanticDBVersion != newSettings.javaSemanticDBVersion =>
+            currentSettings.javaSemanticDBVersion != newSettings.javaSemanticDBVersion ||
+            currentSettings.javaSemanticDBOrganization != newSettings.javaSemanticDBOrganization =>
         Build.ForceReload(newSettings, List(WorkspaceSettings.SemanticDBVersionChange))
       case (Some(_), Some(newSettings)) => Build.AvoidReload(Some(newSettings))
       case (None, Some(newSettings)) =>

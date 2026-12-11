@@ -139,22 +139,26 @@ object SemanticDBCache {
     }
   }
 
-  @volatile private var latestResolvedJavaSemanticDB: Path = null
+  // latest resolved java semanticdb plugin per organization
+  private val latestResolvedJavaSemanticDB = new ConcurrentHashMap[String, Path]()
   def fetchJavaPlugin(
+      organization: String,
       version: String,
       logger: Logger
   ): Either[String, AbsolutePath] = {
-    val organization = "com.sourcegraph"
     val module = "semanticdb-javac"
     val artifact = DependencyResolution.Artifact(organization, module, version)
     if (artifact.version == "latest.release") {
       // Only resolve once per bloop server invocation to avoid excessive overhead
       latestResolvedJavaSemanticDB.synchronized {
-        if (latestResolvedJavaSemanticDB != null) Right(AbsolutePath(latestResolvedJavaSemanticDB))
-        else {
-          val latestResolvedPlugin = fetchPlugin(artifact, logger)
-          latestResolvedPlugin.foreach(plugin => latestResolvedJavaSemanticDB = plugin.underlying)
-          latestResolvedPlugin
+        Option(latestResolvedJavaSemanticDB.get(organization)) match {
+          case Some(path) => Right(AbsolutePath(path))
+          case None =>
+            val latestResolvedPlugin = fetchPlugin(artifact, logger)
+            latestResolvedPlugin.foreach(plugin =>
+              latestResolvedJavaSemanticDB.put(organization, plugin.underlying)
+            )
+            latestResolvedPlugin
         }
       }
     } else fetchPlugin(artifact, logger)

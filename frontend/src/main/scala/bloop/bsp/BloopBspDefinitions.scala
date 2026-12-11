@@ -13,7 +13,8 @@ object BloopBspDefinitions {
       semanticdbVersion: Option[String],
       supportedScalaVersions: Option[List[String]],
       javaSemanticdbVersion: Option[String],
-      enableBestEffortMode: Option[Boolean]
+      enableBestEffortMode: Option[Boolean],
+      javaSemanticdbOrganization: Option[String] = None
   )
 
   object BloopExtraBuildParams {
@@ -23,7 +24,8 @@ object BloopBspDefinitions {
       semanticdbVersion = None,
       supportedScalaVersions = None,
       javaSemanticdbVersion = None,
-      enableBestEffortMode = None
+      enableBestEffortMode = None,
+      javaSemanticdbOrganization = None
     )
 
     implicit val codec: JsonValueCodec[BloopExtraBuildParams] =

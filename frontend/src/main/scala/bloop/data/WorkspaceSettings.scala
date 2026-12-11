@@ -49,6 +49,9 @@ import com.github.plokhotnyuk.jsoniter_scala.macros.JsonCodecMaker
  * the bloop server should behave.
  * @param enableBestEffortMode signifies whether the best-effort compilation mode
  * is used
+ * @param javaSemanticDBOrganization is the organization under which the Java
+ * Semanticdb compiler plugin (`semanticdb-javac`) is published. Defaults to
+ * `com.sourcegraph` if not defined.
  */
 case class WorkspaceSettings(
     // Managed by bloop or build tool
@@ -58,11 +61,18 @@ case class WorkspaceSettings(
     // Managed by the user
     refreshProjectsCommand: Option[List[String]],
     traceSettings: Option[TraceSettings],
-    enableBestEffortMode: Option[Boolean]
+    enableBestEffortMode: Option[Boolean],
+    // Managed by bloop or build tool
+    javaSemanticDBOrganization: Option[String] = None
 ) {
   def withSemanticdbSettings: Option[(WorkspaceSettings, SemanticdbSettings)] =
     if (semanticDBVersion.nonEmpty || javaSemanticDBVersion.nonEmpty) {
-      val javaSettings = javaSemanticDBVersion.map(JavaSemanticdbSettings.apply)
+      val javaSettings = javaSemanticDBVersion.map { version =>
+        JavaSemanticdbSettings(
+          version,
+          javaSemanticDBOrganization.getOrElse(JavaSemanticdbSettings.DefaultOrganization)
+        )
+      }
       val scalaSettings = for {
         ver <- semanticDBVersion
         vers <- supportedScalaVersions
