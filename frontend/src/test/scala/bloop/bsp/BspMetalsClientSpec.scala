@@ -100,6 +100,47 @@ abstract class BspMetalsClientSpec(
     }
   }
 
+  test("initialize metals client with custom java semanticdb organization") {
+    TestUtil.withinWorkspace { workspace =>
+      val `A` = TestProject(workspace, "A", Nil, scalaVersion = Some(testedScalaVersion))
+      val projects = List(`A`)
+      val configDir = TestProject.populateWorkspace(workspace, projects)
+      val logger = new RecordingLogger(ansiCodesSupported = false)
+
+      // version only published under org.scalameta, not com.sourcegraph
+      val scalametaJavaSemanticdbVersion = "2.0.0-RC1"
+      val extraParams = BloopExtraBuildParams(
+        ownsBuildFiles = None,
+        clientClassesRootDir = None,
+        semanticdbVersion = Some(semanticdbVersion),
+        supportedScalaVersions = Some(List(testedScalaVersion)),
+        javaSemanticdbVersion = Some(scalametaJavaSemanticdbVersion),
+        enableBestEffortMode = None,
+        javaSemanticdbOrganization = Some("org.scalameta")
+      )
+
+      loadBspState(workspace, projects, logger, "Metals", bloopExtraParams = extraParams) { state =>
+        assertNoDiff(logger.warnings.mkString(lineSeparator), "")
+        assertNoDiffInSettingsFile(
+          configDir,
+          s"""|{
+              |    "javaSemanticDBVersion": "$scalametaJavaSemanticdbVersion",
+              |    "semanticDBVersion": "$semanticdbVersion",
+              |    "supportedScalaVersions": [
+              |        "$testedScalaVersion"
+              |    ],
+              |    "javaSemanticDBOrganization": "org.scalameta"
+              |}
+              |""".stripMargin
+        )
+        val classpath = state.scalaOptions(`A`)._2.items.head.classpath
+        assert(
+          classpath.exists(_.endsWith(s"semanticdb-javac-$scalametaJavaSemanticdbVersion.jar"))
+        )
+      }
+    }
+  }
+
   test("initialize metals client in workspace with already enabled semanticdb") {
     TestUtil.withinWorkspace { workspace =>
       val pluginPath = s"-Xplugin:path-to-plugin/$semanticdbJar"

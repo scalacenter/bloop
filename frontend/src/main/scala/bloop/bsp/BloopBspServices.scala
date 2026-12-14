@@ -283,6 +283,8 @@ final class BloopBspServices(
         currentWorkspaceSettings
       } else {
         val javaSemanticDBVersion = extraBuildParams.flatMap(_.javaSemanticdbVersion)
+        val javaSemanticDBOrganization =
+          extraBuildParams.flatMap(_.javaSemanticdbOrganization)
         val scalaSemanticDBVersion = extraBuildParams.flatMap(_.semanticdbVersion)
         val enableBestEffortMode = extraBuildParams.flatMap(_.enableBestEffortMode)
         val supportedScalaVersions =
@@ -297,7 +299,8 @@ final class BloopBspServices(
               supportedScalaVersions,
               currentRefreshProjectsCommand,
               currentTraceSettings,
-              enableBestEffortMode
+              enableBestEffortMode,
+              javaSemanticDBOrganization
             )
           )
         else None
