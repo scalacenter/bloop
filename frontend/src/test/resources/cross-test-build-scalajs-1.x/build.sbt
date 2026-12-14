@@ -6,7 +6,7 @@ lazy val `test-project` =
     .withoutSuffixFor(JVMPlatform)
     .settings(
       name := "test-project",
-      scalaVersion := "2.13.4",
+      scalaVersion := "2.13.18",
       libraryDependencies += "com.github.sbt" % "junit-interface" % "0.13.3" % Test,
       libraryDependencies += "com.lihaoyi" %%% "utest" % "0.7.4" % Test,
       testFrameworks += new TestFramework("utest.runner.Framework"),

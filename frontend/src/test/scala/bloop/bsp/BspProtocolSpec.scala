@@ -310,7 +310,12 @@ abstract class BspProtocolSpec(
 
         val all = List(`Main.scala`, `ClassWithMainFunc.scala`, `InheritedMain.scala`)
       }
-      val expectedClasses = Set("foo.Main", "foo.InheritedMain")
+      // Since JDK 25 (JEP 512) instance `main` methods are valid entry points,
+      // which the compiler bridge detects when running on JDK 25+
+      val expectedClasses =
+        if (TestUtil.javaVersion >= 25)
+          Set("foo.Main", "foo.InheritedMain", "foo.ClassWithMainFunc")
+        else Set("foo.Main", "foo.InheritedMain")
 
       val logger = new RecordingLogger(ansiCodesSupported = false)
       val project = TestProject(workspace, "p", Sources.all)
