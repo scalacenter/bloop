@@ -372,7 +372,7 @@ abstract class BspMetalsClientSpec(
     }
   }
 
-  test("compile with old semanticDB") {
+  testOnlyUpToJava17("compile with old semanticDB") {
     TestUtil.withinWorkspace { workspace =>
       object JavacOptions {
         // This will cause to use the forked javac compiler, since addong any `-J` property causes it

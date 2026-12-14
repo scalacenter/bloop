@@ -565,6 +565,11 @@ abstract class BaseSuite extends TestSuite with BloopHelpers {
     else ignore(name, label = s"IGNORED ON JAVA v${TestUtil.jdkVersion}")(fun)
   }
 
+  def testOnlyUpToJava17(name: String)(fun: => Any): Unit = {
+    if (TestUtil.javaVersion <= 17) test(name)(fun)
+    else ignore(name, label = s"IGNORED ON JAVA v${TestUtil.jdkVersion}")(fun)
+  }
+
   def flakyTest(name: String, attempts: Int)(fun: => Any): Unit = {
     assert(attempts >= 0)
     def retry(fun: => Any, attempts: Int): Unit = {

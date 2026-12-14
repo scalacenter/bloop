@@ -232,7 +232,9 @@ object DebugProtocolSpec extends DebugBspBaseSuite {
   flakyTest("starts test suites", 3) {
     TestUtil.withinWorkspace { workspace =>
       val logger = new RecordingLogger(ansiCodesSupported = false)
-      for (suffix <- Seq("0", "x")) {
+      // Scala.js 1.0 build uses Scala 2.13.1, which can't read classfiles of newer JDKs
+      val suffixes = if (TestUtil.javaVersion <= 17) Seq("0", "x") else Seq("x")
+      for (suffix <- suffixes) {
         loadBspBuildFromResources(s"cross-test-build-scalajs-1.$suffix", workspace, logger) {
           build =>
             val project = build.projectFor("test-project-test")
