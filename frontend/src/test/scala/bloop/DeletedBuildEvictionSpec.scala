@@ -9,6 +9,7 @@ import scala.concurrent.duration.FiniteDuration
 
 import bloop.cli.ExitStatus
 import bloop.engine.State
+import bloop.engine.caches.ResultsCache
 import bloop.engine.caches.StateCache
 import bloop.engine.tasks.compilation.CompileGatekeeper
 import bloop.io.AbsolutePath
@@ -119,6 +120,29 @@ object DeletedBuildEvictionSpec extends bloop.testing.BaseSuite {
       val recompiled = new TestState(reloaded).compile(`A`)
       assertExitStatus(recompiled, ExitStatus.Ok)
       assertEquals(logger.compilingInfos, List("Compiling a (1 Scala source)"))
+    }
+  }
+
+  test("evicting a deleted build forgets its cleaned orphan directories") {
+    TestUtil.withinWorkspace { workspace =>
+      val `A` = TestProject(workspace, "a", sources)
+      val compiled = loadState(workspace, List(`A`), newLogger()).compile(`A`)
+      assertExitStatus(compiled, ExitStatus.Ok)
+      // Loading a compiled build registers its classes directory for orphan clean-up
+      val reloaded = loadState(workspace, List(`A`), newLogger())
+      State.stateCache.updateBuild(reloaded.state)
+      val projectOut = reloaded.getProjectFor(`A`).out
+      def registered =
+        ResultsCache.cleanedOrphanDirsInBuild
+          .keySet()
+          .asScala
+          .filter(_.underlying.startsWith(projectOut.underlying))
+      assert(registered.nonEmpty)
+
+      val configDir = reloaded.build.origin
+      BloopPaths.delete(configDir)
+      assert(State.evictDeletedBuilds().contains(configDir))
+      assert(registered.isEmpty)
     }
   }
 }

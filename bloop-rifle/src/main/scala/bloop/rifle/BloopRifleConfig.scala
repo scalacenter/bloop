@@ -23,7 +23,17 @@ final case class BloopRifleConfig(
     startCheckTimeout: FiniteDuration,
     initTimeout: FiniteDuration,
     minimumBloopJvm: Int,
-    retainedBloopVersion: BloopRifleConfig.BloopVersionConstraint
+    retainedBloopVersion: BloopRifleConfig.BloopVersionConstraint,
+    /** How long to wait for `bloop about` to answer. */
+    aboutTimeout: FiniteDuration = 30.seconds + BloopRifleConfig.extraTimeout,
+    /** Added to `startCheckTimeout` when waiting for a server to start. */
+    startTimeoutMargin: FiniteDuration = 30.seconds,
+    /**
+     * When set, a server that has to be restarted (wrong version or JVM) is stopped with a
+     * graceful exit: it waits for running compilations, at most this long, before exiting. When
+     * unset (the default), it's stopped at once, as before.
+     */
+    gracefulExitTimeout: Option[FiniteDuration] = None
 )
 
 object BloopRifleConfig {
@@ -83,14 +93,29 @@ object BloopRifleConfig {
       "-Dbloop.ignore-sig-int=true"
     )
 
-  lazy val defaultJavaOpts: Seq[String] = {
-    val fromEnv = Option(System.getenv("BLOOP_JAVA_OPTS")).filter(_.nonEmpty)
-    def fromProps = sys.props.get("bloop.java-opts").filter(_.nonEmpty)
-    fromEnv
-      .orElse(fromProps)
-      .map(_.split("\\s+").toSeq)
-      .getOrElse(hardCodedDefaultJavaOpts)
+  /**
+   * Reads an environment variable, then (for property-style names) a Java property.
+   */
+  private def fromEnvOrProps(name: String): Option[String] =
+    Option(System.getenv(name)).orElse(sys.props.get(name))
+
+  /**
+   * JVM options of the server: `BLOOP_JAVA_OPTS` (or the `bloop.java-opts` property) *replaces*
+   * the defaults, `BLOOP_EXTRA_JAVA_OPTS` (or the `bloop.extra-java-opts` property) is *added* to
+   * whatever results from that.
+   */
+  def javaOptsFrom(lookup: String => Option[String]): Seq[String] = {
+    def opts(envName: String, propName: String): Option[Seq[String]] =
+      lookup(envName)
+        .filter(_.trim.nonEmpty)
+        .orElse(lookup(propName).filter(_.trim.nonEmpty))
+        .map(_.trim.split("\\s+").toSeq)
+    val base = opts("BLOOP_JAVA_OPTS", "bloop.java-opts").getOrElse(hardCodedDefaultJavaOpts)
+    val extra = opts("BLOOP_EXTRA_JAVA_OPTS", "bloop.extra-java-opts").getOrElse(Nil)
+    base ++ extra
   }
+
+  lazy val defaultJavaOpts: Seq[String] = javaOptsFrom(fromEnvOrProps)
 
   def bloopOrg = "ch.epfl.scala"
   def hardCodedDefaultModule: String =
@@ -121,10 +146,21 @@ object BloopRifleConfig {
       .orElse(fromProps)
       .getOrElse(hardCodedDefaultScalaVersion)
   }
-  lazy val extraTimeout: FiniteDuration = Option(System.getenv("SCALA_CLI_EXTRA_TIMEOUT"))
-    .map(Duration(_))
-    .collect { case d: FiniteDuration => d }
-    .getOrElse(Duration.Zero)
+
+  /**
+   * Added to the default timeouts. Read from `BLOOP_RIFLE_EXTRA_TIMEOUT`, else from
+   * `SCALA_CLI_EXTRA_TIMEOUT` (its former, Scala CLI-specific, name).
+   */
+  def extraTimeoutFrom(lookup: String => Option[String]): FiniteDuration =
+    lookup("BLOOP_RIFLE_EXTRA_TIMEOUT")
+      .orElse(lookup("SCALA_CLI_EXTRA_TIMEOUT"))
+      .map(_.trim)
+      .filter(_.nonEmpty)
+      .flatMap(s => Try(Duration(s)).toOption)
+      .collect { case d: FiniteDuration => d }
+      .getOrElse(Duration.Zero)
+
+  lazy val extraTimeout: FiniteDuration = extraTimeoutFrom(name => Option(System.getenv(name)))
 
   @deprecated(message = "Use default which accepts java.nio.file.Path parameters")
   def default(

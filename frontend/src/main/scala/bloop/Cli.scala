@@ -82,6 +82,9 @@ object Cli {
     )
 
     val command = ngContext.getCommand
+    bloop.util.NailgunCommandTiming.commandReceived(
+      if (command == "bloop.Cli") ngContext.getArgs.headOption.getOrElse(command) else command
+    )
     val args = {
       if (command == "bloop.Cli") ngContext.getArgs
       else command +: ngContext.getArgs
@@ -113,6 +116,9 @@ object Cli {
         )
         t.printStackTrace(err)
         ExitStatus.UnexpectedError.code
+    } finally {
+      // Commands that don't go through waitUntilEndOfWorld leave it set
+      bloop.util.NailgunCommandTiming.takeReceived(): Unit
     }
   }
 
@@ -228,8 +234,11 @@ object Cli {
               case Left(err) => printErrorAndExit(err.message, commonOptions)
               case Right(_: Commands.Help) =>
                 Print(helpAsked, commonOptions, Exit(ExitStatus.Ok))
-              case Right(_: Commands.About) =>
-                Print(aboutAsked, commonOptions, Exit(ExitStatus.Ok))
+              case Right(about: Commands.About) =>
+                val msg =
+                  if (about.json) bloop.util.ServerStatus.toJson(bloop.util.ServerStatus.current())
+                  else aboutAsked
+                Print(msg, commonOptions, Exit(ExitStatus.Ok))
               case Right(_: Commands.Version) =>
                 Print(aboutAsked, commonOptions, Exit(ExitStatus.Ok))
               case Right(c: Commands.Bsp) =>
@@ -416,9 +425,9 @@ object Cli {
           activeCliSessions.compute(
             configDirectory.underlying,
             (_, sessions) => {
-              if (sessions != null)
-                sessions.filterNot(_ == session)
-              else Nil
+              // Returning null removes the entry, so that the map doesn't keep one per config dir
+              val remaining = if (sessions != null) sessions.filterNot(_ == session) else Nil
+              if (remaining.isEmpty) null else remaining
             }
           )
           ()
@@ -434,7 +443,7 @@ object Cli {
   private final val FalseCancellation =
     CompletableFuture.completedFuture[java.lang.Boolean](false)
 
-  private val activeCliSessions = new ConcurrentHashMap[Path, List[CliSession]]()
+  private[bloop] val activeCliSessions = new ConcurrentHashMap[Path, List[CliSession]]()
 
   case class CliSession(client: CliClientInfo, task: Task[ExitStatus])
   def runTaskWithCliClient(
@@ -518,9 +527,14 @@ object Cli {
       cancel: CompletableFuture[java.lang.Boolean] = FalseCancellation
   )(task: Task[ExitStatus]): ExitStatus = {
     val ngout = cliOptions.common.ngout
+    // Set when this runs on a Nailgun session thread
+    val receivedNailgunCommand = bloop.util.NailgunCommandTiming.takeReceived()
     def logElapsed(since: Long): Unit = {
-      val elapsed = (System.nanoTime() - since).toDouble / 1e6
+      val now = System.nanoTime()
+      val elapsed = (now - since).toDouble / 1e6
       logger.debug(s"Elapsed: $elapsed ms")(DebugFilter.All)
+      for ((command, receivedAt) <- receivedNailgunCommand)
+        bloop.util.NailgunCommandTiming.report(command, receivedAt, since, now)
     }
 
     // Simulate try-catch-finally with monix tasks to time the task execution
