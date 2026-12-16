@@ -398,12 +398,14 @@ object ReleaseUtils {
           bloopoidName,
           bloopoidEmail
         )
+        // Push the branch that was checked out by the clone (the remote's default branch)
+        val branch = gitRepo.getRepository().getBranch()
         if (pushTag) {
           GitUtils.tag(gitRepo, tagName, commitMessage)
-          GitUtils.push(gitRepo, "origin", Seq("main", tagName), auth)
+          GitUtils.push(gitRepo, "origin", Seq(branch, tagName), auth)
         } else {
           // The AUR hooks block git tags: don't try to use them (set pushTag=false)
-          GitUtils.push(gitRepo, "origin", Seq("main"), auth)
+          GitUtils.push(gitRepo, "origin", Seq(branch), auth)
         }
       }
     }
