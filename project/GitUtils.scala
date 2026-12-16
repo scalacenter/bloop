@@ -8,6 +8,7 @@ import sbt.io.syntax.fileToRichFile
 import _root_.org.eclipse.jgit.api.{Git, TransportCommand, PushCommand, CloneCommand}
 import _root_.org.eclipse.jgit.lib.ObjectId
 import _root_.org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
+import _root_.org.eclipse.jgit.transport.RemoteRefUpdate
 
 import scala.collection.JavaConverters._
 
@@ -125,6 +126,23 @@ object GitUtils {
       .setRemote(remote)
     auth(cmdBase)
     val cmd = refs.foldLeft(cmdBase)(_ add _)
-    cmd.call()
+    val results = cmd.call().asScala.toList
+    val updates = results.flatMap(_.getRemoteUpdates().asScala)
+    val failed = updates.filterNot { update =>
+      update.getStatus() == RemoteRefUpdate.Status.OK ||
+      update.getStatus() == RemoteRefUpdate.Status.UP_TO_DATE
+    }
+    if (updates.isEmpty)
+      throw new MessageOnlyException(s"No refs were pushed to $remote for ${refs.mkString(", ")}")
+    else if (failed.nonEmpty) {
+      val details = failed
+        .map(u => s"${u.getRemoteName()}: ${u.getStatus()} ${Option(u.getMessage()).getOrElse("")}")
+        .mkString("\n")
+      throw new MessageOnlyException(s"Failed to push to $remote:\n$details")
+    }
+    val pushedRefs = updates.map(_.getRemoteName()).toSet
+    val missing = refs.filterNot(ref => pushedRefs.exists(_.endsWith("/" + ref)))
+    if (missing.nonEmpty)
+      throw new MessageOnlyException(s"Refs not pushed to $remote: ${missing.mkString(", ")}")
   }
 }
