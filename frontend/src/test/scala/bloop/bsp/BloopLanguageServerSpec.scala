@@ -52,10 +52,10 @@ object BloopLanguageServerSpec extends bloop.testing.BaseSuite {
     Await.result(send(51, "fail"), 10.seconds)
 
     // Only the request that is still running can be cancelled, so only that one is kept
-    assert(eventually(server.activeRequestCount == 1))
+    assert(eventually(server.activeClientRequests.size == 1))
 
     blocker.success(())
     Await.result(running, 10.seconds)
-    assert(eventually(server.activeRequestCount == 0))
+    assert(eventually(server.activeClientRequests.size == 0))
   }
 }

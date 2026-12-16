@@ -19,9 +19,8 @@ final class BloopLanguageServer(
     requestScheduler: Scheduler,
     logger: LoggerSupport
 ) {
-  private val activeClientRequests: TrieMap[RequestId, CancelableFuture[Response]] = TrieMap.empty
-
-  private[bsp] def activeRequestCount: Int = activeClientRequests.size
+  private[bsp] val activeClientRequests: TrieMap[RequestId, CancelableFuture[Response]] =
+    TrieMap.empty
 
   private def withCancel(svcs: BloopRpcServices): BloopRpcServices =
     svcs.notificationAsync(RpcActions.cancelRequest) { params =>
