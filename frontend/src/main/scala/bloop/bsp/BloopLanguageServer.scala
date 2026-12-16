@@ -21,6 +21,8 @@ final class BloopLanguageServer(
 ) {
   private val activeClientRequests: TrieMap[RequestId, CancelableFuture[Response]] = TrieMap.empty
 
+  private[bsp] def activeRequestCount: Int = activeClientRequests.size
+
   private def withCancel(svcs: BloopRpcServices): BloopRpcServices =
     svcs.notificationAsync(RpcActions.cancelRequest) { params =>
       val id = params.id
@@ -100,6 +102,11 @@ final class BloopLanguageServer(
         }
         val runningResponse = response.runAsync(requestScheduler)
         activeClientRequests.put(request.id, runningResponse)
+        // Registered after `put` so that a request that is already completed is removed too.
+        // Otherwise every response and what it references is retained until the client disconnects.
+        runningResponse.onComplete { _ =>
+          activeClientRequests.remove(request.id, runningResponse)
+        }(requestScheduler)
         Task.fromFuture(runningResponse)
     }
   }
