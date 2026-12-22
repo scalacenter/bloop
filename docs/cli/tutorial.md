@@ -428,6 +428,58 @@ Compiling baz (1 Scala source)
 Compiled baz (229ms)
 ```
 
+## Package JVM projects
+
+Use `bloop package` to compile and write a thin JAR for each named JVM project.
+The JAR contains that project's classes and runtime resources. Dependencies are
+compiled as needed and remain separate. Supply them on the runtime classpath.
+
+```bash
+bloop package app --out dist/app.jar --main com.example.Main
+bloop package core app --out-dir dist --resource-dir target/generated-resources
+```
+
+By default, each project gets a JAR named after it in its own output directory.
+Use `--out-dir` to collect the JARs in one place. For a single project, use
+`--out` to choose a file instead. Relative output paths use the working directory.
+
+Bloop writes `Main-Class` when you supply `--main` for a single project, configure
+a main class in the build, or have exactly one detected main class. Otherwise it
+omits that attribute.
+
+Generate resources before packaging. Each `--resource-dir` adds a directory
+relative to each project's base directory. Missing directories are skipped.
+For duplicate entries, compiled products take precedence, followed by runtime
+resources and then additional directories in command-line order. Bloop writes a
+fresh manifest and replaces each JAR only when that JAR is complete.
+
+### Include runtime dependencies
+
+Use `--uber` to combine the project and its runtime classpath into a single
+JAR. The default name is the project name followed by `-uber.jar`. For example,
+to build and run an application with a main class:
+
+```bash
+bloop package app --uber --out-dir dist --main com.example.Main
+java -jar dist/app-uber.jar
+```
+
+Bloop visits the project's own entries first, then its runtime classpath in
+order. For project dependencies it uses current compilation products and
+resources. The following rules apply when merging entries:
+
+* Identical classes are stored once. Conflicting classes fail the build and
+  report both sources. Resolve the dependency conflict before retrying.
+* Service providers under `META-INF/services/` are deduplicated in encounter
+  order. Root `reference.conf` files are joined with newlines. For other
+  resources, the first occurrence wins.
+* Bloop discards dependency manifests, signatures, JAR indexes and module
+  descriptors. It preserves versioned entries from multi-release JARs and
+  marks the output as multi-release when needed.
+
+Use thin JARs if the application requires separate signed dependencies,
+module descriptors or custom resource merging.
+
 ## Summary
 
 You've just learned the most basic bloop commands. Learn more commands with `bloop --help`:

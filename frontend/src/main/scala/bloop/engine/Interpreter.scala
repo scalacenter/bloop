@@ -21,6 +21,7 @@ import bloop.data.Project
 import bloop.engine.Feedback.XMessageString
 import bloop.engine.tasks.CompileTask
 import bloop.engine.tasks.LinkTask
+import bloop.engine.tasks.PackageTask
 import bloop.engine.tasks.RunMode
 import bloop.engine.tasks.Tasks
 import bloop.engine.tasks.TestTask
@@ -84,6 +85,8 @@ object Interpreter {
                     execute(next, test(cmd, state))
                   case cmd: Commands.Run =>
                     execute(next, run(cmd, state))
+                  case cmd: Commands.Package =>
+                    execute(next, packageProject(cmd, state))
                   case cmd: Commands.Configure =>
                     execute(next, configure(cmd, state))
                   case cmd: Commands.Autocomplete =>
@@ -827,6 +830,42 @@ object Interpreter {
       }
 
       if (cmd.watch) watch(projects, state)(linkTask) else linkTask(state)
+    }
+  }
+
+  private def packageProject(cmd: Commands.Package, state: State): Task[State] = {
+    def invalid(message: String): Task[State] =
+      Task.now(state.withError(message, ExitStatus.InvalidCommandLineOption))
+
+    val lookup = lookupProjects(cmd.projects, state.build.getProjectFor(_))
+    val projects = lookup.found.distinct
+    val unsupported = projects.find(p => !p.platform.isInstanceOf[Platform.Jvm])
+    if (lookup.missing.nonEmpty) Task.now(reportMissing(lookup.missing, state))
+    else if (projects.isEmpty) invalid("Missing project in `package` invocation")
+    else if (cmd.out.isDefined && cmd.outDir.isDefined)
+      invalid("Specify either --out or --out-dir")
+    else if (projects.size > 1 && (cmd.out.isDefined || cmd.main.isDefined))
+      invalid("--out and --main require a single project")
+    else if (unsupported.nonEmpty) invalid(Feedback.noPackageFor(unsupported.get))
+    else if (cmd.out.isEmpty && projects.exists(p => p.name.exists(c => c == '/' || c == '\\')))
+      invalid("Project names containing path separators require an explicit --out")
+    else {
+      implicit val cwd: AbsolutePath = state.commonOptions.workingPath
+      compileAnd(cmd, state, projects, cmd.cliOptions.noColor, "`package`") { compiled =>
+        projects.foldLeft(Task.now(compiled)) { (task, project) =>
+          task.flatMap { current =>
+            if (!current.status.isOk) Task.now(current)
+            else {
+              val directory = cmd.outDir.map(path => AbsolutePath(path)).getOrElse(project.out)
+              val target = cmd.out.map(path => AbsolutePath(path)).getOrElse {
+                val suffix = if (cmd.uber) "-uber.jar" else ".jar"
+                directory.resolve(project.name + suffix)
+              }
+              PackageTask.packageJar(current, project, cmd, target)
+            }
+          }
+        }
+      }
     }
   }
 
