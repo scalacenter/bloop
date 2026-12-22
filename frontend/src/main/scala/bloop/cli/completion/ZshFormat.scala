@@ -49,11 +49,13 @@ object ZshFormat extends Format {
     (cmdName, argName) match {
       case (_, "project") => "_projects"
       case (_, "configDir") => "_files"
+      case ("package", "out" | "outDir" | "resourceDir") => "_files"
       case (_, "reporter") => "_reporters"
       case ("bsp", "protocol") => "_protocols"
       case ("bsp", "socket") => "_files"
       case ("test", "filter") => "_testsfqcn"
       case ("run", "main") => "_mainsfqcn"
+      case ("package", "main") => "_mainsfqcn"
       case _ => ""
     }
 }

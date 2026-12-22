@@ -339,4 +339,44 @@ object Commands {
       optimize: Option[OptimizerConfig] = None,
       @Recurse cliOptions: CliOptions = CliOptions.default
   ) extends LinkingCommand
+
+  case class Package(
+      @ExtraName("project")
+      @ExtraName("p")
+      @HelpMessage("JVM projects to package as individual JARs.")
+      projects: List[String] = Nil,
+      @ExtraName("m")
+      @HelpMessage(
+        "The main class to write into the manifest. Defaults to the configured or unique main class."
+      )
+      main: Option[String] = None,
+      @HelpMessage(
+        "Output JAR path for a single project. Defaults to the project name with a .jar suffix in its output directory."
+      )
+      out: Option[Path] = None,
+      @HelpMessage("Write one JAR per project in this directory, named after the project.")
+      outDir: Option[Path] = None,
+      @HelpMessage("Include runtime dependencies and use the -uber.jar suffix by default.")
+      uber: Boolean = false,
+      @HelpMessage(
+        "Additional resource directory relative to each project base. Repeatable. Missing directories are ignored."
+      )
+      resourceDir: List[Path] = Nil,
+      @HelpMessage("Compile the project incrementally. By default, true.")
+      incremental: Boolean = true,
+      @HelpMessage("Pipeline the compilation of modules in your build. By default, false.")
+      pipeline: Boolean = false,
+      @HelpMessage("Pick reporter to show compilation messages. By default, bloop's used.")
+      reporter: ReporterKind = BloopReporter,
+      @HelpMessage(
+        "Print errors newest-first. Pass --reverse-order=false to print them as the compiler reports them. By default, bloop reverses and scalac does not."
+      )
+      reverseOrder: Option[Boolean] = None,
+      @Recurse cliOptions: CliOptions = CliOptions.default
+  ) extends CompilingCommand
+
+  object Package {
+    implicit lazy val parser: Parser[Package] = Parser.derive
+    implicit lazy val help: CaseAppHelp[Package] = CaseAppHelp.derive
+  }
 }
