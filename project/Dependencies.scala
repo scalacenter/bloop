@@ -40,7 +40,7 @@ object Dependencies {
   val scalaJs1Version = "1.23.0"
   val scalaJsEnvsVersion = "1.7.0"
   val xxHashVersion = "1.3.0"
-  val ztVersion = "1.18.3"
+  val ztVersion = "1.18.4"
   val difflibVersion = "1.3.0"
   val braveVersion = "5.18.1"
   val zipkinSenderVersion = "2.17.2"
