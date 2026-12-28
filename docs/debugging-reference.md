@@ -55,8 +55,8 @@ trait DebugSessionParams {
 The data field contains language-agnostic information about what action
 should the server debug. Bloop supports only two data kinds:
 
-1. `scala-main-class` when `data` contains [`ScalaRunParams`]( https://github.com/scalacenter/bsp/blob/master/docs/bsp.md#scala-run-params).
-1. `scala-test-suites` when `data` contains [`ScalaTestParams`]( https://github.com/scalacenter/bsp/blob/master/docs/bsp.md#scala-test-params).
+1. `scala-main-class` when `data` contains [`ScalaMainClass`](https://build-server-protocol.github.io/docs/extensions/scala#scalamainclass).
+1. `scala-test-suites` when `data` contains [`ScalaTestParams`](https://build-server-protocol.github.io/docs/extensions/scala#scalatestparams).
 
 The `targets` field tells the server which build targets should be run or
 tested with debugging enabled.
@@ -112,7 +112,7 @@ Here are the current limitations with the DAP implementation and debugging suppo
   heavy-lifting and that only responds to these client requests.
 
 [dap]: https://microsoft.github.io/debug-adapter-protocol/
-[bsp]: https://github.com/scalacenter/bsp/blob/master/docs/bsp.md
+[bsp]: https://build-server-protocol.github.io/docs/specification
 [java-debug]: https://github.com/microsoft/java-debug/
 [metals]: https://scalameta.org/metals/
 [discord]: https://discord.gg/KWF9zMhJWS

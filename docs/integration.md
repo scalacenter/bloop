@@ -40,7 +40,7 @@ implement the protocol and provide build supports to clients such as
 
 Bloop implements BSP 2.x (see the [release notes](https://github.com/scalacenter/bloop/releases) for the exact version). If you want to implement a compatible build
 client, check out
-[the protocol specification](https://github.com/scalacenter/bsp/blob/master/docs/bsp.md).
+[the protocol specification](https://build-server-protocol.github.io/docs/specification).
 As a client, the protocol gives you fine-grained build and action information
 and it's more suitable for rich clients such as build tools or editors.
 
@@ -54,10 +54,10 @@ diagnostics and receive task notifications.
 You can implement your BSP client:
 
 1. via Java
-   ([ch.epfl.scala:bsp4j:2.0.0-M2](https://github.com/scalacenter/bsp/tree/master/bsp4j/src/main))
+   ([ch.epfl.scala:bsp4j:2.0.0-M2](https://github.com/build-server-protocol/build-server-protocol/tree/master/bsp4j/src))
    based on [lsp4j](https://github.com/eclipse/lsp4j)
 1. via Scala
-   ([ch.epfl.scala:bsp4s:2.0.0-M2](https://github.com/scalacenter/bsp/tree/master/bsp4s/src/main))
+   ([ch.epfl.scala:bsp4s:2.0.0-M2](https://github.com/build-server-protocol/build-server-protocol/tree/master/bsp4s/src))
    based on [lsp4s](https://github.com/scalameta/lsp4s)
 
 ## Command-line application (CLI)
