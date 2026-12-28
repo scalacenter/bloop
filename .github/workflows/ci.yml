@@ -8,13 +8,16 @@ on:
       - main
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   scalafmt:
     name: Formatting
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: graalvm/setup-graalvm@v1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
         with:
           distribution: 'graalvm-community'
           java-version: '25'
@@ -31,16 +34,16 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-15-intel]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
-      - uses: graalvm/setup-graalvm@v1
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
         with:
           distribution: 'graalvm-community'
           java-version: '25'
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: sbt/setup-sbt@v1
-      - uses: coursier/cache-action@v9
+      - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
+      - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
       - name: Tests
         run: sbt "sbtBloop/publishLocal; sbtBloop/scripted"
         shell: bash
@@ -55,7 +58,6 @@ jobs:
             sbt-bloop/optional-dependency \
             sbt-bloop/provided-dependency \
             sbt-bloop/provided-runtime-classpath \
-            sbt-bloop/optional-dependency \
             sbt-bloop/bsp-enabled \
             sbt-bloop/meta-builds \
             sbt-bloop/meta-builds-export-opt-in \
@@ -74,41 +76,32 @@ jobs:
         jdk: ["graalvm-25", "17"]
 
     name: Test ${{ matrix.os }} -- ${{ matrix.jdk }}
-    env:
-      HYDRA_LICENSE: ${{ secrets.HYDRA_LICENSE }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
 
-      - uses: coursier/setup-action@v3
+      - uses: coursier/setup-action@6eefb29fad2c9de9f52a5f2cef1154195c9d4609 # v3.1.1
         with:
           jvm: 'temurin:17'
         if: matrix.jdk == '17'
       - name: Install LLVM required by the MSVC STL
         if: matrix.os == 'windows-latest'
         uses: ./.github/actions/windows-llvm
-      - uses: graalvm/setup-graalvm@v1
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
         with:
           distribution: 'graalvm-community'
           java-version: '25'
           github-token: ${{ secrets.GITHUB_TOKEN }}
         if: matrix.jdk == 'graalvm-25'
-      - uses: coursier/cache-action@v9
-      - uses: coursier/setup-action@v3
-      - uses: sbt/setup-sbt@v1
-      - uses: actions/setup-node@v7
+      - uses: coursier/cache-action@ee0650f98295f27a505e4bfd284c9bfaa913a465 # v9.0.1
+      - uses: coursier/setup-action@6eefb29fad2c9de9f52a5f2cef1154195c9d4609 # v3.1.1
+      - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "16"
-      - name: Set up environment
-        run: |
-          curl -Lo coursier https://git.io/coursier-cli && chmod +x coursier && ./coursier --help
-          yarn --help
-          java -version
-          [[ $HYDRA_LICENSE == floating-key=* ]] && mkdir -p $HOME/.triplequote && echo "$HYDRA_LICENSE" > "$HOME/.triplequote/hydra.license" || echo "Hydra license file was not created"
-        shell: bash
 
       - name: Compile and test main projects
         run: |
@@ -120,8 +113,7 @@ jobs:
               +bloopRifle/test; \
               frontend/testOnly bloop.ScalaVersionsSpec; \
               frontend/testOnly -bloop.ScalaVersionsSpec; \
-              frontend/runMain bloop.util.CommandsDocGenerator --test; \
-              frontend/runMain bloop.util.CommandsDocGenerator --out ../docs/cli/reference.md"
+              frontend/runMain bloop.util.CommandsDocGenerator --test"
         shell: bash
 
       # Keeps the JMH harness runnable; the numbers mean nothing on shared runners. JMH exits 0
@@ -149,18 +141,14 @@ jobs:
           - os: windows-latest
             artifact: bloop-windows
     env:
-      CI: true
-      SKIP_TEST_RESOURCES_GENERATION: true
-      GITHUB_DEPLOY_KEY: ${{ secrets.GITHUB_DEPLOY_KEY }}
-      BLOOPOID_GITHUB_TOKEN: ${{ secrets.BLOOPOID_GITHUB_TOKEN }}
       ARTIFACT_NAME: ${{ matrix.artifact }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
 
-      - uses: graalvm/setup-graalvm@v1
+      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37 # v1.6.11
         with:
           # GraalVM CE for JDK 25 bundles native-image. On macos-15-intel the action
           # falls back to 25.0.1, the last GraalVM CE release with a macOS x64 build.
@@ -169,8 +157,8 @@ jobs:
           native-image-job-reports: 'true'
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: sbt/setup-sbt@v1
-      - uses: coursier/setup-action@v3
+      - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
+      - uses: coursier/setup-action@6eefb29fad2c9de9f52a5f2cef1154195c9d4609 # v3.1.1
         with:
           apps: scala-cli
 
@@ -194,7 +182,7 @@ jobs:
           mkdir -p bloop-artifacts
           cp cli/target/graalvm-native-image/bloop-cli bloop-artifacts/$ARTIFACT_NAME
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push'
         with:
           name: ${{ matrix.artifact }}
@@ -224,54 +212,37 @@ jobs:
       matrix:
         os: [ubuntu-latest]
 
-    env:
-      CI: true
-      SKIP_TEST_RESOURCES_GENERATION: true
-      SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
-      SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
-      PGP_PASSPHRASE: ${{ secrets.PGP_PASSPHRASE }}
-      PGP_SECRET: ${{ secrets.PGP_SECRET }}
-      GITHUB_DEPLOY_KEY: ${{ secrets.GITHUB_DEPLOY_KEY }}
-      BLOOPOID_GITHUB_TOKEN: ${{ secrets.BLOOPOID_GITHUB_TOKEN }}
-      BLOOPOID_SSH_PUBLIC_KEY: ${{ secrets.BLOOPOID_SSH_PUBLIC_KEY }}
-      BLOOPOID_SSH_PRIVATE_KEY: ${{ secrets.BLOOPOID_SSH_PRIVATE_KEY }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           fetch-depth: 0
-      - uses: coursier/setup-action@v3
+      - uses: coursier/setup-action@6eefb29fad2c9de9f52a5f2cef1154195c9d4609 # v3.1.1
         with:
           jvm: 'temurin:17'
-      - uses: sbt/setup-sbt@v1
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "16"
+      - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
       - name: Download built GraalVM binaries
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:           
           path: bloop-artifacts
-      - name: Set up environment
-        run: |
-          curl -Lo coursier https://git.io/coursier-cli && chmod +x coursier && ./coursier --help
-          yarn --help
-        shell: bash
       - name: Publish docs and binaries to Maven Central
+        env:
+          SONATYPE_USERNAME: ${{ secrets.SONATYPE_USERNAME }}
+          SONATYPE_PASSWORD: ${{ secrets.SONATYPE_PASSWORD }}
+          PGP_PASSPHRASE: ${{ secrets.PGP_PASSPHRASE }}
+          PGP_SECRET: ${{ secrets.PGP_SECRET }}
         run: |
-          yarn install
-          touch ~/.profile
           git config --global user.name "Bloopoid"
           git config --global user.email "bloop@vican.me"
           git config --global push.default simple
-          ls -al bloop-artifacts
-          readlink -f bloop-artifacts
           sbt ci-release
         shell: bash
 
       - name: Cut GitHub release and update installers on ${{ matrix.os }}
+        env:
+          BLOOPOID_GITHUB_TOKEN: ${{ secrets.BLOOPOID_GITHUB_TOKEN }}
         run: |
           if [[ $GITHUB_REF == "refs/tags"* ]]; then
-            . bin/ci-setup-bloopoid-keys.sh
             export GITHUB_TOKEN="$BLOOPOID_GITHUB_TOKEN"
             sbt "frontend/updateHomebrewFormula; frontend/updateScoopFormula; frontend/githubRelease"
           else
