@@ -44,11 +44,13 @@ object BashFormat extends Format {
     (cmdName, argName) match {
       case (_, "project") => Some("_projects")
       case (_, "configDir") => Some("_files")
+      case ("package", "out" | "outDir" | "resourceDir") => Some("_files")
       case (_, "reporter") => Some("_reporters")
       case ("bsp", "protocol") => Some("_protocols")
       case ("bsp", "socket") => Some("_files")
       case ("test", "filter") => Some("_testsfqcn")
       case ("run", "main") => Some("_mainsfqcn")
+      case ("package", "main") => Some("_mainsfqcn")
       case _ => None
     }
 

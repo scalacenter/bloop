@@ -182,6 +182,15 @@ trait BloopHelpers {
       new TestState(TestUtil.blockingExecute(runTask, state))
     }
 
+    def packageProject(
+        project: TestProject,
+        out: Option[Path] = None,
+        main: Option[String] = None
+    ): TestState = {
+      val packageTask = Run(Commands.Package(List(project.config.name), main = main, out = out))
+      new TestState(TestUtil.blockingExecute(packageTask, state))
+    }
+
     def console(
         project: TestProject,
         args: List[String],

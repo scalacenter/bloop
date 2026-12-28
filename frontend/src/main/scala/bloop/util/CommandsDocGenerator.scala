@@ -163,6 +163,11 @@ object CommandsDocGenerator {
       s"bloop run $ExampleProjectName -O debug -- arg1",
       s"bloop run $ExampleProjectName -m $ExampleMainClass -O release -w",
       s"bloop run $ExampleProjectName --jvm-debug 5005",
+      s"bloop package $ExampleProjectName",
+      s"bloop package $ExampleProjectName --uber",
+      s"bloop package $ExampleProjectName --out-dir dist --resource-dir target/generated-resources",
+      s"bloop package $ExampleProjectName --main $ExampleMainClass",
+      s"bloop package $ExampleProjectName --out target/$ExampleProjectName.jar",
       s"bloop link $ExampleProjectName",
       s"bloop link $ExampleProjectName --main $ExampleMainClass",
       s"bloop link $ExampleProjectName -O debug -w",
@@ -181,6 +186,7 @@ object CommandsDocGenerator {
       case _: Commands.Test => Some("test")
       case _: Commands.Console => Some("console")
       case _: Commands.Run => Some("run")
+      case _: Commands.Package => Some("package")
       case _: Commands.Link => Some("link")
       case _ => None
     }

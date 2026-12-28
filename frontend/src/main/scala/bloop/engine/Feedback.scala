@@ -48,6 +48,8 @@ object Feedback {
     s"Missing $linker's artifact $artifactName for project '$project' (resolution failed)"
   def noLinkFor(project: Project): String =
     s"Cannot link JVM project '${project.name}', `link` is only available in Scala Native or Scala.js projects."
+  def noPackageFor(project: Project): String =
+    s"Cannot package non-JVM project '${project.name}', `package` is only available in JVM projects."
 
   def printException(error: String, t: Throwable): String = {
     val msg = t.getMessage

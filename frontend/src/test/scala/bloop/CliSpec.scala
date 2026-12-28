@@ -143,6 +143,27 @@ object CliSpec extends BaseSuite {
     checkValidPort(4333)
   }
 
+  test("parse package command") {
+    val args = Array(
+      "package",
+      "--out-dir",
+      "dist",
+      "--resource-dir",
+      "src",
+      "--resource-dir",
+      "generated",
+      "foo",
+      "bar"
+    )
+    Cli.parse(args, bloop.cli.CommonOptions.default) match {
+      case Run(cmd: Commands.Package, Exit(ExitStatus.Ok)) =>
+        assertEquals(cmd.projects, List("foo", "bar"))
+        assertEquals(cmd.outDir.map(_.toString), Some("dist"))
+        assertEquals(cmd.resourceDir.map(_.toString), List("src", "generated"))
+      case other => throw new AssertionError(s"Unexpected package action: $other")
+    }
+  }
+
   test("fail at out of range port number") {
     checkOutOfRangePort(0)
     checkOutOfRangePort(Integer.MIN_VALUE)

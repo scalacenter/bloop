@@ -267,6 +267,51 @@ sidebar_label: CLI --help
   * <samp>bloop link foobar -O release -w</samp>
   * <samp>bloop link foobar --main com.acme.Main -w</samp>
 
+## `bloop package`
+
+#### Usage
+
+<dl>
+  <dt><code>--projects</code> or <code>--project</code> or <code>-p</code> (type: <code>string*</code>)</dt>
+  <dd><p>JVM projects to package as individual JARs.</p></dd>
+  <dt><code>--main</code> or <code>-m</code> (type: <code>string?</code>)</dt>
+  <dd><p>The main class to write into the manifest. Defaults to the configured or unique main class.</p></dd>
+  <dt><code>--out</code> (type: <code>path?</code>)</dt>
+  <dd><p>Output JAR path for a single project. Defaults to the project name with a .jar suffix in its output directory.</p></dd>
+  <dt><code>--out-dir</code> (type: <code>path?</code>)</dt>
+  <dd><p>Write one JAR per project in this directory, named after the project.</p></dd>
+  <dt><code>--uber</code> (type: <code>bool</code>)</dt>
+  <dd><p>Include runtime dependencies and use the -uber.jar suffix by default.</p></dd>
+  <dt><code>--resource-dir</code> (type: <code>path*</code>)</dt>
+  <dd><p>Additional resource directory relative to each project base. Repeatable. Missing directories are ignored.</p></dd>
+  <dt><code>--incremental</code> (type: <code>bool</code>)</dt>
+  <dd><p>Compile the project incrementally. By default, true.</p></dd>
+  <dt><code>--pipeline</code> (type: <code>bool</code>)</dt>
+  <dd><p>Pipeline the compilation of modules in your build. By default, false.</p></dd>
+  <dt><code>--reporter</code> (type: <code>reporter</code>)</dt>
+  <dd><p>Pick reporter to show compilation messages. By default, bloop's used.</p></dd>
+  <dt><code>--reverse-order</code> (type: <code>bool?</code>)</dt>
+  <dd><p>Print errors newest-first. Pass --reverse-order=false to print them as the compiler reports them. By default, bloop reverses and scalac does not.</p></dd>
+  <dt><code>--config-dir</code> or <code>-c</code> (type: <code>path?</code>)</dt>
+  <dd><p>File path to the bloop config directory, defaults to `.bloop` in the current working directory.</p></dd>
+  <dt><code>--version</code> or <code>-v</code> (type: <code>bool</code>)</dt>
+  <dd><p>If set, print the about section at the beginning of the execution. Defaults to false.</p></dd>
+  <dt><code>--verbose</code> (type: <code>bool</code>)</dt>
+  <dd><p>If set, print out debugging information to stderr. Defaults to false.</p></dd>
+  <dt><code>--no-color</code> (type: <code>bool</code>)</dt>
+  <dd><p>If set, do not color output. Defaults to false.</p></dd>
+  <dt><code>--debug</code> (type: <code>"all" | "file-watching" | "compilation" | "test" | "bsp" | "link"*</code>)</dt>
+  <dd><p>Debug the execution of a concrete task.</p></dd>
+</dl>
+
+#### Examples
+
+  * <samp>bloop package foobar</samp>
+  * <samp>bloop package foobar --uber</samp>
+  * <samp>bloop package foobar --out-dir dist --resource-dir target/generated-resources</samp>
+  * <samp>bloop package foobar --main com.acme.Main</samp>
+  * <samp>bloop package foobar --out target/foobar.jar</samp>
+
 ## `bloop projects`
 
 #### Usage

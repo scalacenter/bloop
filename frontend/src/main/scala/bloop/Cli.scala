@@ -315,6 +315,16 @@ object Cli {
                 ) { ps =>
                   run(newCommand.copy(projects = ps), newCommand.cliOptions)
                 }
+              case Right(c: Commands.Package) =>
+                val newCommand = c.copy(cliOptions = c.cliOptions.copy(common = commonOptions))
+                withNonEmptyProjects(
+                  c.projects,
+                  commandName.mkString(" "),
+                  remainingArgs.remaining,
+                  commonOptions
+                ) { ps =>
+                  run(newCommand.copy(projects = ps), newCommand.cliOptions)
+                }
             }
         }
         newAction.getOrElse {
