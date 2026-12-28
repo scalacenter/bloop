@@ -54,10 +54,10 @@
                 };
               }
             });
-        </script></nav></div><div class="container mainContainer docsContainer"><div class="wrapper"><div class="post"><header class="postHeader"><a class="edit-page-link button" href="https://github.com/scalacenter/bloop/edit/main/docs/debugging-reference.md" target="_blank" rel="noreferrer noopener">Edit</a><h1 id="__docusaurus" class="postHeaderTitle">Debugging Reference</h1></header><article><div><span><p>Bloop allows <a href="https://github.com/scalacenter/bsp/blob/master/docs/bsp.md">BSP</a> build clients to start a <a href="https://microsoft.github.io/debug-adapter-protocol/">DAP</a> (Debugging
+        </script></nav></div><div class="container mainContainer docsContainer"><div class="wrapper"><div class="post"><header class="postHeader"><a class="edit-page-link button" href="https://github.com/scalacenter/bloop/edit/main/docs/debugging-reference.md" target="_blank" rel="noreferrer noopener">Edit</a><h1 id="__docusaurus" class="postHeaderTitle">Debugging Reference</h1></header><article><div><span><p>Bloop allows <a href="https://build-server-protocol.github.io/docs/specification">BSP</a> build clients to start a <a href="https://microsoft.github.io/debug-adapter-protocol/">DAP</a> (Debugging
 Adapter Protocol) session to run a project or its tests. The core of the
 debugging implementation in Bloop relies on Microsoft's <a href="https://github.com/microsoft/java-debug/">java-debug</a>
-library and it's exposed through <a href="https://microsoft.github.io/debug-adapter-protocol/">DAP</a> support in <a href="https://github.com/scalacenter/bsp/blob/master/docs/bsp.md">BSP</a>.</p>
+library and it's exposed through <a href="https://microsoft.github.io/debug-adapter-protocol/">DAP</a> support in <a href="https://build-server-protocol.github.io/docs/specification">BSP</a>.</p>
 <p>Debugging only works on JVMs that support <a href="https://docs.oracle.com/javase/7/docs/jdk/api/jpda/jdi/">JDI</a> (Java Debug Interface). JDI
 is typically available in all JDKs. If you use a JRE, you cannot use
 debugging. Run <code>bloop about</code> to know if the Java runtime you run bloop with
@@ -95,8 +95,8 @@ this request starts.</p>
 <p>The data field contains language-agnostic information about what action
 should the server debug. Bloop supports only two data kinds:</p>
 <ol>
-<li><code>scala-main-class</code> when <code>data</code> contains <a href="https://github.com/scalacenter/bsp/blob/master/docs/bsp.md#scala-run-params"><code>ScalaRunParams</code></a>.</li>
-<li><code>scala-test-suites</code> when <code>data</code> contains <a href="https://github.com/scalacenter/bsp/blob/master/docs/bsp.md#scala-test-params"><code>ScalaTestParams</code></a>.</li>
+<li><code>scala-main-class</code> when <code>data</code> contains <a href="https://build-server-protocol.github.io/docs/extensions/scala#scalamainclass"><code>ScalaMainClass</code></a>.</li>
+<li><code>scala-test-suites</code> when <code>data</code> contains <a href="https://build-server-protocol.github.io/docs/extensions/scala#scalatestparams"><code>ScalaTestParams</code></a>.</li>
 </ol>
 <p>The <code>targets</code> field tells the server which build targets should be run or
 tested with debugging enabled.</p>
@@ -105,7 +105,7 @@ tested with debugging enabled.</p>
 corresponding data kind to the server, the server will run a target with
 those parameters. Likewise for <code>ScalaTestParams</code>.</p>
 <p>These build actions will produce notifications to the BSP client according to
-the <a href="https://github.com/scalacenter/bsp/blob/master/docs/bsp.md">Build Server Protocol specification</a>. For example, the execution of
+the <a href="https://build-server-protocol.github.io/docs/specification">Build Server Protocol specification</a>. For example, the execution of
 a test suite will produce <code>build/taskStart</code> and <code>build/taskFinish</code>
 notifications containing a <code>TestReport</code>.</p>
 <h5><a class="anchor" aria-hidden="true" id="response"></a><a href="#response" aria-hidden="true" class="hash-link"><svg class="hash-link-icon" aria-hidden="true" height="16" version="1.1" viewBox="0 0 16 16" width="16"><path fill-rule="evenodd" d="M4 9h1v1H4c-1.5 0-3-1.69-3-3.5S2.55 3 4 3h4c1.45 0 3 1.69 3 3.5 0 1.41-.91 2.72-2 3.25V8.59c.58-.45 1-1.27 1-2.09C10 5.22 8.98 4 8 4H4c-.98 0-2 1.22-2 2.5S3 9 4 9zm9-3h-1v1h1c1 0 2 1.22 2 2.5S13.98 12 13 12H9c-.98 0-2-1.22-2-2.5 0-.83.42-1.64 1-2.09V6.25c-1.09.53-2 1.84-2 3.25C6 11.31 7.55 13 9 13h4c1.45 0 3-1.69 3-3.5S14.5 6 13 6z"></path></svg></a>Response:</h5>
