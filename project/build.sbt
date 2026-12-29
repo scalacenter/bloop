@@ -20,7 +20,7 @@ libraryDependencies ++= List(
   "org.eclipse.jgit" % "org.eclipse.jgit" % "5.13.5.202508271544-r",
   "org.eclipse.jgit" % "org.eclipse.jgit.ssh.jsch" % "5.13.5.202508271544-r",
   "commons-codec" % "commons-codec" % "1.23.0",
-  "org.kohsuke" % "github-api" % "1.330",
+  "org.kohsuke" % "github-api" % "1.331",
   ("ch.epfl.scala" % "jarjar" % "1.7.2-patched")
     .exclude("org.apache.ant", "ant")
 )
