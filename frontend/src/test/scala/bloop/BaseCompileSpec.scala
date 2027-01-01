@@ -11,12 +11,15 @@ import scala.concurrent.Await
 import scala.concurrent.duration.Duration
 import scala.concurrent.duration.FiniteDuration
 import scala.util.control.NonFatal
+import bloop.cli.Commands
 import bloop.cli.CommonOptions
 import bloop.cli.ExitStatus
+import bloop.cli.ScalacReporter
 import bloop.config.Config
 import bloop.engine.ExecutionContext
 import bloop.engine.Feedback
 import bloop.engine.NoPool
+import bloop.engine.Run
 import bloop.io.AbsolutePath
 import bloop.io.Environment.LineSplitter
 import bloop.io.Environment.lineSeparator
@@ -314,6 +317,66 @@ abstract class BaseCompileSpec extends bloop.testing.BaseSuite {
            |Compiling a (1 Scala source)
         """.stripMargin
       )
+    }
+  }
+
+  test("report warnings from previous compiles of files that are not recompiled") {
+    TestUtil.withinWorkspace { workspace =>
+      val sources = List(
+        """/A.scala
+          |object A {
+          |  @deprecated("", "") def first: Int = 1
+          |  @deprecated("", "") def second: Int = 2
+          |  def useFirst: Int = first
+          |  def useSecond: Int = second
+          |}
+          """.stripMargin,
+        """/B.scala
+          |object B {
+          |  @deprecated("", "") def third: Int = 3
+          |  def useThird: Int = third
+          |}
+          """.stripMargin
+      )
+
+      val logger = new RecordingLogger(ansiCodesSupported = false)
+      val `A` = TestProject(workspace, "a", sources, scalacOptions = List("-deprecation"))
+      val state = loadState(workspace, List(`A`), logger)
+
+      def takeWarnings(): List[String] = {
+        val warnings = logger.warnings
+        logger.clear()
+        warnings
+      }
+      def deprecatedMethods(warnings: List[String]): List[String] =
+        warnings.flatMap("method (\\w+) in".r.findFirstMatchIn(_)).map(_.group(1))
+
+      val compiledState = state.compile(`A`)
+      val warnings = takeWarnings()
+      assert(deprecatedMethods(warnings) == List("third", "second", "first"))
+
+      val noopState = compiledState.compile(`A`)
+      assertNoDiff(takeWarnings().mkString(lineSeparator), warnings.mkString(lineSeparator))
+
+      // The scalac reporter prints problems when they are logged, so it must not print them again
+      val scalacCompile = Run(Commands.Compile(List("a"), reporter = ScalacReporter))
+      TestUtil.blockingExecute(scalacCompile, noopState.state)
+      assert(deprecatedMethods(takeWarnings()) == List("first", "second", "third"))
+
+      writeFile(
+        `A`.srcFor("B.scala"),
+        """object B {
+          |  @deprecated("", "") def fourth: Int = 4
+          |  def useFourth: Int = fourth
+          |}
+          """.stripMargin
+      )
+      val partialState = noopState.compile(`A`)
+      assert(deprecatedMethods(takeWarnings()) == List("fourth", "second", "first"))
+
+      Files.delete(`A`.srcFor("A.scala").underlying)
+      partialState.compile(`A`)
+      assert(deprecatedMethods(takeWarnings()) == List("fourth"))
     }
   }
 

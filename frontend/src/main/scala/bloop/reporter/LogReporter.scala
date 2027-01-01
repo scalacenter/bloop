@@ -93,14 +93,23 @@ final class LogReporter(
       case bsp.StatusCode.Ok =>
         val eligibleProblemsPerFile = Reporter
           .groupProblemsByFile(previousSuccessfulProblems)
-          .filterKeys(f => !compilingFiles.contains(f))
-          .valuesIterator
-        val warningsFromPreviousRuns = eligibleProblemsPerFile
-          .flatMap(_.filter(_.problem.severity() == xsbti.Severity.Warn))
+          .filterKeys(f => !compilingFiles.contains(f) && f.exists())
           .toList
+          .sortBy { case (file, _) => file }
+        // The problems of every file are grouped last-to-first
+        val warningsFromPreviousRuns = eligibleProblemsPerFile
+          .flatMap { case (_, problems) => problems.reverse }
+          .filter(_.problem.severity() == xsbti.Severity.Warn)
 
+        val alreadyReported = allProblems.size
         // Note that buffered warnings are not added back to the current analysis on purpose
         warningsFromPreviousRuns.foreach(p => log(p.problem))
+        // In reverse order, `log` leaves the printing to `printSummary`, which has already run
+        // or won't run at all if nothing was compiled
+        if (config.reverseOrder && warningsFromPreviousRuns.nonEmpty) {
+          allProblems.drop(alreadyReported).reverse.foreach(logFull)
+          format.printSummary()
+        }
       case _ => ()
     }
 
